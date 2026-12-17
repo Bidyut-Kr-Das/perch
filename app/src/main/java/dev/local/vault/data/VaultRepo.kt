@@ -183,7 +183,7 @@ class VaultRepo(private val ctx: Context) {
         var added = 0
         editLogins { list ->
             val have = list.map { Triple(it.title, it.username, it.password) }.toSet()
-            list + new.filter { Triple(it.title, it.username, it.password) !in have }.also { added = it.size }
+            list + new.map { it.copy(title = niceTitle(it.title, it.apps)) }.filter { Triple(it.title, it.username, it.password) !in have }.also { added = it.size }
         }
         return added
     }

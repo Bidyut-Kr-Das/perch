@@ -18,6 +18,19 @@ data class Login(
     val lastUsed: Long,
 )
 
+/**
+ * Imports often name a login by its URL or app package. Show a name instead:
+ * "https://accounts.google.com/" -> "Google", "com.mihoyo.hoyolab" (a linked app) -> "Hoyolab". Real names pass through.
+ */
+fun niceTitle(title: String, apps: List<AppLink>): String {
+    val t = title.trim()
+    if (apps.any { it.pkg == t }) return t.substringAfterLast('.').replaceFirstChar(Char::uppercase)
+    if (!t.contains("://") && (t.contains(' ') || !t.contains('.'))) return title
+    val host = dev.local.vault.autofill.Domains.registrable(t) ?: return title
+    if (host.first().isDigit()) return host
+    return host.substringBefore('.').replaceFirstChar(Char::uppercase)
+}
+
 enum class LoanKind { CAR, HOME, PERSONAL, EDUCATION, GOLD, OTHER }
 
 /** One EMI loan. Amount in paise. The due day is clamped to the month's last day when the month is shorter. */

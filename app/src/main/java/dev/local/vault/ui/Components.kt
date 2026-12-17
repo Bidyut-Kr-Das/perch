@@ -70,6 +70,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.local.vault.loans.Lenders
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.ImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Springs from the design: critically damped by default, a little bounce only after a gesture. */
 fun <T> calm() = spring<T>(dampingRatio = 1f, stiffness = 400f)
@@ -229,18 +234,22 @@ fun Row2(modifier: Modifier = Modifier, gap: Dp = 8.dp, content: @Composable and
 private val parsedPaths = HashMap<String, androidx.compose.ui.graphics.Path>()
 
 /**
- * A site or app logo, offline. Order: the installed app's own icon, a bundled Simple Icons mark,
- * then a lettermark in the lender's or a derived color.
+ * A site or app logo, offline. Order: the linked app's own icon, a bundled Simple Icons mark,
+ * the icon of an installed app that opens the site, then a lettermark in the lender's or a derived color.
+ * App icons are found off the main thread and kept for the whole process, so fast scrolling stays smooth.
  */
 @Composable
 fun Logo(keys: List<String>, title: String, size: Dp, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val shape = RoundedCornerShape(size * 0.28f)
-    val appIcon = remember(keys) { keys.firstNotNullOfOrNull { appIconOf(ctx, it) } }
-    if (appIcon != null) {
-        Image(appIcon, title, modifier.size(size).clip(shape)); return
+    val icon = remember(keys) {
+        keys.firstNotNullOfOrNull { k -> dev.local.vault.autofill.Domains.registrable(k)?.let { LogoData.ICONS[it] } ?: LogoData.ICONS[k] }
+            ?: keys.firstNotNullOfOrNull { k -> nameOf(k)?.let { bundledByName[it] } }
     }
-    val icon = remember(keys) { keys.firstNotNullOfOrNull { k -> dev.local.vault.autofill.Domains.registrable(k)?.let { LogoData.ICONS[it] } ?: LogoData.ICONS[k] } }
+    val appIcon by produceState(appIconFor(ctx, keys, icon != null, cachedOnly = true), keys) {
+        if (value == null) value = withContext(Dispatchers.Default) { appIconFor(ctx, keys, icon != null, cachedOnly = false) }
+    }
+    appIcon?.let { Image(it, title, modifier.size(size).clip(shape)); return }
     Box(modifier.size(size).clip(shape).background(if (icon != null) Color.White else letterColor(title)), contentAlignment = Alignment.Center) {
         if (icon != null) {
             val path = remember(icon) { parsedPaths.getOrPut(icon.path) { PathParser().parsePathString(icon.path).toPath() } }
@@ -275,9 +284,73 @@ fun launcherApps(ctx: Context): List<Pair<String, String>> {
         .sortedBy { it.first.lowercase() }
 }
 
+// Per key: an ImageBitmap, or NO_ICON once we know there is none. Lives as long as the process.
+private val iconCache = java.util.concurrent.ConcurrentHashMap<String, Any>()
+private val NO_ICON = Any()
+@Volatile private var browserPkgs: Set<String>? = null
+
+/** The linked app's icon, else (only when no bundled logo) the icon of an installed app that opens the site. */
+private fun appIconFor(ctx: Context, keys: List<String>, hasBundled: Boolean, cachedOnly: Boolean): ImageBitmap? {
+    fun cached(k: String, make: () -> ImageBitmap?): ImageBitmap? {
+        iconCache[k]?.let { return it as? ImageBitmap }
+        if (cachedOnly) return null
+        return make().also { iconCache[k] = it ?: NO_ICON }
+    }
+    keys.filter { isPackageName(it) }.forEach { pkg -> cached("app:$pkg") { appIconOf(ctx, pkg) }?.let { return it } }
+    if (hasBundled) return null
+    keys.filter { it.contains('.') && !it.contains(' ') }.forEach { k ->
+        val host = k.substringAfter("://").substringBefore('/').substringBefore(':').lowercase()
+        val site = dev.local.vault.autofill.Domains.registrable(k) ?: return@forEach
+        cached("site:$host") { siteAppOf(ctx, listOf(host, site, "www.$site"))?.let { appIconOf(ctx, it) } }?.let { return it }
+    }
+    // Most apps don't declare their website, so also match by name: hoyolab.com or "HoYoLAB" -> the HoYoLAB app.
+    keys.mapNotNull { nameOf(it) }.distinct().forEach { name ->
+        cached("name:$name") { nameAppOf(ctx, name)?.let { appIconOf(ctx, it) } }?.let { return it }
+    }
+    return null
+}
+
+/** A comparable name for a key: "https://www.amazon.co.uk/" -> "amazon", "Genshin Impact" -> "genshinimpact". Null if too short to trust. */
+private fun nameOf(k: String): String? {
+    val raw = if (k.contains("://") || (k.contains('.') && !k.contains(' '))) dev.local.vault.autofill.Domains.registrable(k)?.substringBefore('.') ?: k else k
+    return raw.lowercase().filter { it.isLetterOrDigit() }.takeIf { it.length >= 4 && it !in GENERIC }
+}
+
+// Words in many package names or hosts, so they say nothing about which app or site it is.
+private val GENERIC = setOf("android", "mobile", "client", "mediaclient", "google", "accounts", "account", "login", "apps", "shopping", "online", "secure")
+
+private val bundledByName: Map<String, Icon> by lazy {
+    val m = HashMap<String, Icon>()
+    LogoData.ICONS.forEach { (k, v) -> nameOf(k)?.let { m.putIfAbsent(it, v) } }
+    m
+}
+
+@Volatile private var launcherCache: List<Pair<String, String>>? = null
+
+/** An installed app whose name or package matches: "hoyolab" -> com.mihoyo.hoyolab ("HoYoLAB"). For the icon only, never for autofill. */
+private fun nameAppOf(ctx: Context, name: String): String? {
+    val apps = launcherCache ?: launcherApps(ctx).also { launcherCache = it }
+    return apps.firstOrNull { (label, _) -> label.lowercase().filter { it.isLetterOrDigit() } == name }?.second
+        ?: apps.firstOrNull { (_, pkg) -> pkg.lowercase().split('.').any { it == name } }?.second
+}
+
+private fun isPackageName(k: String) = k.contains('.') && !k.contains('/') && !k.contains(':') && !k.contains(' ')
+
+/** An installed, non-browser app that declares it opens one of these hosts (from its own intent filters). */
+private fun siteAppOf(ctx: Context, hosts: List<String>): String? {
+    val pm = ctx.packageManager
+    fun handlers(url: String) = pm.queryIntentActivities(
+        android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addCategory(android.content.Intent.CATEGORY_BROWSABLE),
+        android.content.pm.PackageManager.MATCH_ALL,
+    ).map { it.activityInfo.packageName }
+    // Apps that open any https link are browsers, not the site's app.
+    val browsers = browserPkgs ?: handlers("https://example.invalid/").toSet().also { browserPkgs = it }
+    return hosts.distinct().flatMap { handlers("https://$it/") }
+        .firstOrNull { it !in browsers && it != ctx.packageName && !dev.local.vault.autofill.Fill.isBrowser(it) }
+}
+
 private fun appIconOf(ctx: Context, pkg: String) = try {
-    if (!pkg.contains('.') || pkg.contains('/') || pkg.contains(':')) null
-    else ctx.packageManager.getApplicationIcon(pkg).let { d ->
+    ctx.packageManager.getApplicationIcon(pkg).let { d ->
         val b = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
         d.setBounds(0, 0, 96, 96); d.draw(Canvas(b)); b.asImageBitmap()
     }

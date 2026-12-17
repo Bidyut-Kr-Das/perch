@@ -1,0 +1,25 @@
+[versions]
+# Same toolchain as the owner's day-owl app, which is already cached locally.
+agp = "9.3.1"
+kotlin = "2.2.10"
+composeBom = "2026.02.01"
+activityCompose = "1.12.4"
+bouncycastle = "1.79"
+junit = "4.13.2"
+orgJson = "20240303"
+providerevents = "1.0.0-beta01"
+
+[libraries]
+androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
+androidx-compose-ui = { group = "androidx.compose.ui", name = "ui" }
+androidx-compose-foundation = { group = "androidx.compose.foundation", name = "foundation" }
+androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
+bouncycastle-prov = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle" }
+providerevents = { group = "androidx.credentials.providerevents", name = "providerevents", version.ref = "providerevents" }
+providerevents-play = { group = "androidx.credentials.providerevents", name = "providerevents-play-services", version.ref = "providerevents" }
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+
+# gh release create writes to the repo; read is the default.
+permissions:
+  contents: write
+
+jobs:
+  build:
+    # Only the owner's pushes, tags and PRs run CI; anyone else's PR or fork is skipped.
+    if: github.actor == 'Bidyut-Kr-Das'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      # gradlew may be committed without the executable bit.
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      # Unit tests, Android lint (fails on errors such as calling an API newer than minSdk), then the R8-optimized release build. Both depend on checkReleaseNoInternet /
+      # checkDebugNoInternet, which fail the build if any library adds the INTERNET permission.
+      - name: Test and build release
+        run: ./gradlew testDebugUnitTest lintRelease assembleRelease
+
+      - name: Report APK size
+        run: ls -la app/build/outputs/apk/release/
+
+      # Only tags build the signed release. The keystore lives in repo secrets, base64-encoded,
+      # and is written to the runner's temp dir, never into the workspace.
+      - name: Build signed release APK
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          VAULT_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          VAULT_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          VAULT_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || { echo "KEYSTORE_BASE64 secret is not set"; exit 1; }
+          export VAULT_KEYSTORE="$RUNNER_TEMP/release.jks"
+          echo "$KEYSTORE_BASE64" | base64 -d > "$VAULT_KEYSTORE"
+          ./gradlew assembleRelease
+          mv app/build/outputs/apk/release/app-release.apk "Vault-${GITHUB_REF_NAME}.apk"
+          sha256sum "Vault-${GITHUB_REF_NAME}.apk" > "Vault-${GITHUB_REF_NAME}.apk.sha256"
+
+      # gh is preinstalled on the runner; no third-party release action needed.
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "Vault-${GITHUB_REF_NAME}.apk" "Vault-${GITHUB_REF_NAME}.apk.sha256" --generate-notes

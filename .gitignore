@@ -1,0 +1,35 @@
+# Build output and IDE state
+.gradle/
+.kotlin/
+build/
+captures/
+.externalNativeBuild/
+.cxx/
+.idea/
+*.iml
+local.properties
+
+# Built apps
+*.apk
+*.aab
+app/release/
+app/debug/
+
+# Signing keys and secrets: never commit these
+*.jks
+*.keystore
+keystore.properties
+.env
+.env.*
+
+# Password exports and vault backups that may be dropped here while testing
+*.csv
+*.vbk
+*.cxf
+
+# Local tool state
+.superpowers/
+.impeccable/
+*.log
+.DS_Store
+Thumbs.db

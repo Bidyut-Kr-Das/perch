@@ -1,0 +1,123 @@
+# Vault
+
+A private Android password manager and EMI tracker. It is fully offline: the app has no internet permission at all. It is meant to be sideloaded for the owner, family and friends.
+
+- **Passwords**: suggested right below the login field while you sign in to apps and websites, through Android autofill. New logins are offered for saving.
+- **Loans**: added by typing one line, like `axis car 12450 on 5th till mar 2029`. Vault reminds you 3 days before each EMI, and again on the due day if it isn't marked paid. "Mark paid" works straight from the notification.
+- **Backup**: an encrypted file in your Google Drive, written through Android's file picker. The Drive app does the uploading, so Vault never talks to the network.
+
+Design: `docs/superpowers/specs/2026-12-16-vault-app-design.md`. Plan: `docs/superpowers/plans/2026-12-16-vault-app.md`.
+
+## Build
+
+Requirements: JDK 17+ (Android Studio's bundled JBR works) and the Android SDK with platform 37.
+
+```bash
+./gradlew testDebugUnitTest      # 47 unit tests: crypto (RFC test vectors), vault format, loans, parser, domains, CSV and Credential Exchange import, reminders
+./gradlew lintRelease            # Android lint; fails on errors such as calling an API newer than minSdk 28
+./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleRelease        # R8 full optimization + resource shrinking, about 2.3 MB
+```
+
+Every build runs `check<Variant>NoInternet`, which fails if the merged manifest contains `android.permission.INTERNET`. That way no library can add network access silently.
+
+### Signed release
+
+Release signing reads environment variables, so no key ever goes into git:
+
+```bash
+export VAULT_KEYSTORE=/path/to/release.jks
+export VAULT_KEYSTORE_PASSWORD=...
+export VAULT_KEY_ALIAS=...
+export VAULT_KEY_PASSWORD=...
+./gradlew assembleRelease        # app/build/outputs/apk/release/app-release.apk
+```
+
+Create the key once:
+
+```bash
+keytool -genkeypair -keystore release.jks -alias vault -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Keep the key safe. Every update has to be signed with the same key, or Android refuses to install it over the old version. Increase `versionCode` in `app/build.gradle.kts` for each release.
+
+### CI (GitHub Actions)
+
+`.github/workflows/ci.yml` does two things:
+- On every push and pull request to `main`, it runs the unit tests and the R8 release build.
+- On a `v*` tag, it also builds the signed APK and publishes a GitHub release with the APK and its SHA-256.
+
+Add these repository secrets:
+- `KEYSTORE_BASE64`: the output of `base64 -w0 release.jks`
+- `KEYSTORE_PASSWORD`
+- `KEY_ALIAS`
+- `KEY_PASSWORD`
+
+## Install and first run
+
+1. Copy the APK to the phone and install it. Allow "install unknown apps" for your file manager once.
+2. Create a master password, 10 or more characters. Nobody can reset it, so write it on paper.
+3. Write down the 24-word recovery code. It opens your backup if you forget the password. Anyone holding it can also open the backup, so store it like a spare house key.
+4. Turn on fingerprint unlock.
+5. Tap "Set as autofill service". In Chrome, open Settings, then Autofill services, then turn on "Autofill using another service", and restart Chrome.
+6. Choose a backup location in Google Drive.
+
+To move passwords in from Google Password Manager: in Vault go to Settings, Import from another password manager, and choose Google Password Manager when Android asks. This uses Android's Credential Exchange (the `androidx.credentials.providerevents` library with its Play services part, which adds about 1.4 MB and no permissions; the passwords pass through a temporary file in Vault's own cache that the library deletes). A CSV export from passwords.google.com also works: same tile, "Or import a CSV file". Delete the CSV afterwards, because it is plain text.
+
+## Security model
+
+| Thing | Protection |
+|---|---|
+| Passwords at rest | AES-256-GCM under a random vault key. The vault key is wrapped three ways: by the master password (Argon2id, 64 MiB, at least 3 passes, tuned per device), by the recovery code (HKDF), and by a hardware Keystore key that needs a fresh strong fingerprint match, which a new fingerprint enrollment invalidates. |
+| Loans | AES-256-GCM under a hardware Keystore key with no user auth, so reminders work while locked. Readable on an unlocked phone, by design. |
+| Backup file | Same format as the vault: the header is authenticated by the body's GCM tag, and invalid Argon2 parameters are rejected before any work is done. |
+| Network | No `INTERNET` permission. The build fails if one appears. |
+| Screen | `FLAG_SECURE` in release builds: no screenshots, blank in recents. Every Vault window is excluded from autofill, so no other autofill service sees the master password. |
+| Keyboard | Every field sets `IME_FLAG_NO_PERSONALIZED_LEARNING` (Gboard shows its incognito icon), with autocorrect off. |
+| Clipboard | Copies are marked sensitive and cleared after 30 s. |
+| Phishing | Websites match by registrable domain only (`google.com.evil.io` never gets a google.com login; `alice.github.io` and `mallory.github.io` are different sites). The site comes from the login field itself, so a field in a cross-origin iframe gets the iframe's domain, not the page's. Pages that are not https get nothing filled automatically. Apps match by package plus signing-certificate SHA-256, recorded when you link the app. Browsers are never linked as apps. |
+| Lock | Locks when the screen turns off, and after 60 s (configurable) away from the app. After 5 wrong passwords, waits grow from 30 s up to 1 h. Changing the master password needs the current one. |
+| Android backup | `allowBackup=false`, and data extraction rules exclude everything. |
+
+Not protected: a rooted or malware-infected phone while the vault is unlocked.
+
+Known limit: Android's file picker gives one file, and rewriting it empties the file first. If a backup write fails midway (for example the Drive app crashes), the previous backup in that file is damaged. Vault reads the file back after every write and shows "Needs attention" if it doesn't match. Use "Back up now" in Settings to rewrite it.
+
+## What has been verified
+
+These were verified on an Android 15 emulator (API 35, Google Play image):
+
+- **Onboarding**: master password, recovery words, the fingerprint step (it skipped correctly with no fingerprint enrolled), the autofill step, and choosing a backup location in the system picker. The backup file was written.
+- **Unlocking**: a wrong password is rejected and the right one unlocks. The vault auto-locks after 60 s.
+- **Adding a loan**: the one-line input turns each part into a chip, switches to the number pad for numbers, and shows the summary line. The notification permission prompt appeared.
+- **Swipe-to-pay**: marks the EMI paid, and the next due date moves forward.
+- **Logins**: adding, editing, generating a password, hold-to-show and copying (Android shows a "Copied" bubble without the content) all work. Real logos appear for GitHub and Axis Bank.
+- **Autofill on a native app form (Settings, Wi-Fi password)**:
+  - while locked, it shows "Unlock Vault", which opens the master-password card
+  - after unlocking, "Search vault" lets you pick a login, confirm it, and fill
+  - next time, the linked app gets its login suggested directly, after the signing certificate is checked
+- **Recovery code**: it survives rotating the phone. If the app is killed before the code is confirmed, a new code is issued after unlocking, so a code you never saw can't be the one that counts.
+- **Release build (R8)**: installs and runs. Vault creation and adding a loan work, and screenshots come out black (the screenshot block is on).
+
+- **Fingerprint** (with the emulator's simulated sensor): turning it on in Settings, and unlocking on a cold start and after the screen turns off. The prompt appears by itself.
+- **Reminders**:
+  - after the clock passed 09:00, the notification "EMI due in 3 days" appeared, with the lender and amount hidden on the lock screen
+  - "Mark paid" from the notification worked while the vault was locked
+  - a red "Reminders are off" tile appears when notifications are denied
+- **Undo** after swipe-to-pay.
+- **The R8 release build**: autofill fills there too.
+
+Not verified, so check these on your phone:
+
+- **Autofill in Chrome.** The emulator has Chrome 124, which supports neither native third-party autofill nor compatibility mode. On your phone, update Chrome, turn on "Autofill using another service", restart Chrome, and try a login page.
+- **The real 09:00 alarm firing overnight.** It was tested through the clock-change path, which runs the same code.
+- **Restoring a backup and the recovery-code path on a second device.**
+- **Whether Google Drive's document provider accepts repeated automatic rewrites.** "Back up now" in Settings is the fallback if it doesn't.
+
+## Licenses
+
+- Doto and Schibsted Grotesk fonts: SIL Open Font License 1.1 (`licenses/`).
+- Brand marks: Simple Icons, CC0 1.0.
+- BIP39 English word list: from the Bitcoin BIPs repository.
+- Bouncy Castle: MIT-style license.
+- AndroidX Credentials and Google Play services client libraries: Apache 2.0 and the Android SDK terms.

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  No browser compatibility-mode entries: current Chrome, Firefox and others talk to autofill services
+  natively (Chrome needs "Autofill using another service"), and forcing compatibility mode could
+  interfere with that.
+-->
+<autofill-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="dev.local.vault.MainActivity" />

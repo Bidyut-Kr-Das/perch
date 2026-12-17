@@ -1,0 +1,165 @@
+package dev.local.vault.ui
+
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.local.vault.data.Loan
+import dev.local.vault.data.Login
+import dev.local.vault.data.VaultData
+import dev.local.vault.data.VaultState
+import dev.local.vault.repo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** App-wide settings the UI reacts to. */
+object UiPrefs {
+    var theme by mutableStateOf("dark")
+}
+
+sealed interface SheetKind {
+    data class LoanLine(val edit: Loan?) : SheetKind
+    data class LoginEdit(val edit: Login?) : SheetKind
+    data class Entry(val id: String) : SheetKind
+    data object Restore : SheetKind
+    data object Password : SheetKind
+}
+
+@Composable
+fun App() {
+    val ctx = LocalContext.current
+    val repo = ctx.repo
+    LaunchedEffect(Unit) { UiPrefs.theme = repo.meta.getString("theme", "dark")!! }
+    val dark = when (UiPrefs.theme) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
+    LaunchedEffect(dark) {
+        val t = android.graphics.Color.TRANSPARENT
+        val style = if (dark) SystemBarStyle.dark(t) else SystemBarStyle.light(t, t)
+        (ctx as ComponentActivity).enableEdgeToEdge(style, style)
+    }
+    VaultTheme(dark) {
+        NoKeyboardLearning {
+            Box(Modifier.fillMaxSize().background(LocalP.current.bg)) {
+                var onboarded by remember { mutableStateOf(repo.meta.getBoolean("onboarded", false)) }
+                when (val s = repo.state) {
+                    VaultState.Locked -> Unlock()
+                    else -> if (!onboarded) {
+                        Onboarding(onDone = { repo.meta.edit().putBoolean("onboarded", true).apply(); onboarded = true })
+                    } else if (s is VaultState.Unlocked) {
+                        Main(s.data)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Runs [work] off the main thread (Argon2 and file IO), then [then] back on it. */
+fun <T> CoroutineScopeHolder.bg(work: () -> T, then: (T) -> Unit) {
+    scope.launch { then(withContext(Dispatchers.Default) { work() }) }
+}
+
+class CoroutineScopeHolder(val scope: kotlinx.coroutines.CoroutineScope)
+
+@Composable
+fun rememberBg() = rememberCoroutineScope().let { remember(it) { CoroutineScopeHolder(it) } }
+
+@Composable
+private fun Main(data: VaultData) {
+    var tab by remember { mutableIntStateOf(0) }
+    var sheet by remember { mutableStateOf<SheetKind?>(null) }
+    var toast by remember { mutableStateOf<String?>(null) }
+    var toastAction by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+    val scope = rememberCoroutineScope()
+    val sayWith: (String, Pair<String, () -> Unit>?) -> Unit = { msg, action ->
+        toast = msg; toastAction = action
+        scope.launch { delay(if (action != null) 5000 else 2600); if (toast == msg) { toast = null; toastAction = null } }
+    }
+    val say: (String) -> Unit = { sayWith(it, null) }
+
+    BackHandler(sheet != null || tab != 0) { if (sheet != null) sheet = null else tab = 0 }
+
+    Box(Modifier.fillMaxSize()) {
+        Crossfade(tab, animationSpec = calm(), label = "tab") { t ->
+            when (t) {
+                0 -> Home(data, open = { tab = it }, sheet = { sheet = it }, say = sayWith)
+                1 -> VaultScreen(data, sheet = { sheet = it })
+                2 -> LoansScreen(sheet = { sheet = it })
+                else -> SettingsScreen(sheet = { sheet = it }, say = say)
+            }
+        }
+        NavPill(tab, Modifier.align(Alignment.BottomCenter), onTab = { tab = it }, onAdd = {
+            sheet = if (tab == 1) SheetKind.LoginEdit(null) else SheetKind.LoanLine(null)
+        })
+        Toast(toast, toastAction?.let { (label, f) -> label to { f(); toast = null; toastAction = null } })
+        when (val s = sheet) {
+            is SheetKind.LoanLine -> Sheet({ sheet = null }) { LoanLineSheet(s.edit, close = { sheet = null }, say = say) }
+            is SheetKind.LoginEdit -> Sheet({ sheet = null }) { LoginEditSheet(s.edit, close = { sheet = null }, say = say) }
+            is SheetKind.Entry -> data.logins.firstOrNull { it.id == s.id }?.let { l ->
+                Sheet({ sheet = null }) { EntrySheet(l, edit = { sheet = SheetKind.LoginEdit(l) }, close = { sheet = null }, say = say) }
+            }
+            SheetKind.Restore -> Sheet({ sheet = null }) { RestoreFlow(onDone = { sheet = null; say("Restored") }) }
+            SheetKind.Password -> Sheet({ sheet = null }) { ChangePasswordSheet(close = { sheet = null }, say = say) }
+            null -> {}
+        }
+    }
+}
+
+@Composable
+private fun NavPill(tab: Int, modifier: Modifier, onTab: (Int) -> Unit, onAdd: () -> Unit) {
+    val p = LocalP.current
+    val items = listOf("Home", "Vault", "Loans")
+    val w = 80.dp
+    val x by animateDpAsState(w * tab.coerceAtMost(2), flick(), label = "pill")
+    Row(modifier.navigationBarsPadding().padding(bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.clip(RoundedCornerShape(99.dp)).background(p.raised).padding(5.dp)) {
+            if (tab <= 2) Box(Modifier.offset(x = x).width(w).height(42.dp).clip(RoundedCornerShape(99.dp)).background(p.fg))
+            Row {
+                items.forEachIndexed { i, label ->
+                    Box(Modifier.width(w).height(42.dp).press({ onTab(i) }), contentAlignment = Alignment.Center) {
+                        T(label, size = 15.sp, weight = 600, color = if (i == tab) p.onFg else p.muted)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.size(52.dp).press(onAdd).clip(CircleShape).background(p.raised), contentAlignment = Alignment.Center) {
+            T("+", size = 26.sp, weight = 500)
+        }
+    }
+}
+
+
+@Composable
+fun Gap(h: Int) = Spacer(Modifier.height(h.dp))

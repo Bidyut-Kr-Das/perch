@@ -278,6 +278,17 @@ class VaultRepo(private val ctx: Context) {
 
     /** Only while unlocked, after [checkPassword]. The recovery code keeps working. */
     @Synchronized
+    /** True when the fingerprint-unlocked cipher opens this vault's key: proof enough to set a new password without the old one. */
+    fun checkBio(authenticated: Cipher): Boolean {
+        val b = Files.read(bioFile) ?: return false
+        val key = vk ?: return false
+        return try {
+            java.security.MessageDigest.isEqual(authenticated.doFinal(b, 12, b.size - 12), key)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     fun changePassword(newPw: CharArray): Boolean {
         val u = unlocked ?: return false
         header = VaultFormat.rewrapPassword(header ?: return false, vk ?: return false, newPw)

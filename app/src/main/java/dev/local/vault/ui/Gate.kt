@@ -356,11 +356,24 @@ fun ChangePasswordSheet(close: () -> Unit, say: (String) -> Unit) {
     var a by remember { mutableStateOf(TextFieldValue()) }
     var b by remember { mutableStateOf(TextFieldValue()) }
     var err by remember { mutableStateOf<String?>(null) }
+    val ctx = LocalContext.current
+    val act = ctx as Activity
+    var bioOk by remember { mutableStateOf(false) } // fingerprint confirmed: the current password is not needed
     T("New master password", size = 22.sp, weight = 700)
     Gap(6)
     T("Your recovery code stays the same.", size = 14.sp, color = LocalP.current.muted)
     Gap(16)
-    Field(cur, { cur = it; err = null }, "Current password", password = true, imeAction = ImeAction.Next)
+    if (bioOk) T("Fingerprint confirmed", size = 14.sp, color = LocalP.current.muted)
+    else {
+        Field(cur, { cur = it; err = null }, "Current password", password = true, imeAction = ImeAction.Next)
+        val cipher = remember { if (act.canUseBiometric()) repo.bioUnlockCipher() else null }
+        if (cipher != null) {
+            Gap(4)
+            T("Forgot it? Use fingerprint", Modifier.press({
+                act.authenticate(cipher, "Confirm it's you", onOk = { c -> bg.bg({ repo.checkBio(c) }) { ok -> if (ok) bioOk = true else err = "Fingerprint did not match this vault" } })
+            }).padding(vertical = 8.dp), size = 14.sp, color = LocalP.current.muted)
+        }
+    }
     Gap(8)
     Field(a, { a = it }, "New password, $MIN_PW+ characters", password = true, imeAction = ImeAction.Next)
     Gap(8)
@@ -368,9 +381,9 @@ fun ChangePasswordSheet(close: () -> Unit, say: (String) -> Unit) {
     Gap(8)
     T(err ?: " ", size = 14.sp, color = LocalP.current.red)
     Gap(8)
-    Button("Change password", Modifier.fillMaxWidth(), enabled = cur.text.isNotEmpty() && a.text.length >= MIN_PW && a.text == b.text) {
+    Button("Change password", Modifier.fillMaxWidth(), enabled = (bioOk || cur.text.isNotEmpty()) && a.text.length >= MIN_PW && a.text == b.text) {
         val old = cur.text.toCharArray(); val pw = a.text.toCharArray()
-        bg.bg({ (repo.checkPassword(old) && repo.changePassword(pw)).also { old.fill(' '); pw.fill(' ') } }) { ok ->
+        bg.bg({ ((bioOk || repo.checkPassword(old)) && repo.changePassword(pw)).also { old.fill(' '); pw.fill(' ') } }) { ok ->
             if (ok) { say("Password changed"); close() } else err = "Current password is wrong"
         }
     }

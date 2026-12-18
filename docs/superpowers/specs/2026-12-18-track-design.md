@@ -63,14 +63,14 @@ The owner picked 1 because only a log gives real history, safe deletes and total
   - Pass: renewal amount, end date, repeats monthly, remind days before (default 3).
   - Pay: payee, amount, due date, repeats monthly.
 - **Entry** (the money log): id, amount in paise, date, kind, optional card id, optional settled month, optional note.
-  - Kinds: `spend` (money out that counts toward the month: quick expense, EMI paid, pass renewed, payment made, Metro fare) and `topup` (money moved into a Balance card: does not count as spending, raises the balance).
-  - A Balance card's balance = its top-ups minus its fares.
+  - Kinds: `spend` (money leaving the owner's pocket, counts toward the month: quick expense, EMI paid, pass renewed, payment made, Balance card recharge) and `ride` (money used from a Balance card's own wallet: lowers that card's balance, never counts toward the month).
+  - A Balance card's balance = its opening amount plus its recharges minus its rides.
   - A Loan month is paid when a `spend` entry for that card and settled month exists. Unmarking paid deletes that entry.
   - A repeating Pass or Pay card's current period is the earliest month without a settling entry, like loans today.
-- Month total = sum of `spend` entries dated in that month. Recharging the Metro card does not count; riding does. This avoids counting the same money twice.
+- Month total = sum of `spend` entries dated in that month. Owner's decision: recharging the Metro card is spending (money moves from the owner to the card); riding only uses the card's wallet. The card shows both: its balance, and how much was spent on it (recharged) this month. Rides this month are shown on the card as usage, not as spending.
 - Entry date (my call): the day the money actually moves, which is the day of the tap. Paying January's EMI on 28 Dec counts in December. Settling several overdue months at once writes one entry per month, all dated today. Migrated paid months, whose real dates are unknown, use their due dates. The Spent sheet and the ride sheet offer Today, Yesterday and a date picker, so a missed day can be back-filled.
 - Card deletion (my call): its entries stay, so past totals never change; each entry keeps a snapshot of the card name for the breakdown. The confirm copy says so: "Delete Metro? Its past spending stays in your totals."
-- Balance opening amount (my call): entered when the card is created and stored as a `topup` dated that day, so it never counts as spending. "About N rides" divides the balance by the highest fare option, which errs on the safe side; the low-balance threshold uses the same rule. A ride can also be logged at a custom amount from the card's plus sheet, for days the fare changed.
+- Balance opening amount (my call): entered when the card is created and stored on the card as its opening amount, so it never counts as spending. "About N rides" divides the balance by the highest fare option, which errs on the safe side; the low-balance threshold uses the same rule. A ride can also be logged at a custom amount from the card's plus sheet, for days the fare changed.
 - Pass period (owner's decision): no date math. A pass has a "valid till" date. Renewing asks one thing, the new valid-till date, picked from a date field prefilled with one month from today. Renewing early does not extend from the old date. Reminders follow the new date.
 - One-off Pass and Pay cards (my call): once settled they move to a collapsed "Done" group at the bottom of Track, deletable from there; their spending stays.
 
@@ -81,7 +81,7 @@ On first read of the old loans file (and when restoring an old backup or opening
 ### Notifications
 
 - The existing 09:00 tick keeps sending loan reminders (3 days before and on the day) and extends the same rule to Pass (N days before the end date and on it) and Pay (3 days before and on the due date). Each has one action: "Mark paid" or "Renewed", which writes the settling entry.
-- Balance cards get their own daily alarm at the card's ask time on the chosen days: title "Metro today?", buttons for each fare option plus "No ride". A fare button writes a fare entry and replaces the notification with "₹40 logged, ₹320 left" that clears itself. When the balance falls below the threshold, the next ask also says "Low: about 2 rides left".
+- Balance cards get their own daily alarm at the card's ask time on the chosen days: title "Metro today?", buttons for each fare option plus "No ride". A fare button writes a `ride` entry and replaces the notification with "₹40 logged, ₹320 left" that clears itself. When the balance falls below the threshold, the next ask also says "Low: about 2 rides left".
 - Lock screen sees only a public version with no names or amounts, like today.
 - Each card can switch its notifications off.
 - Scheduling (my call): one inexact alarm at a time, set for the earliest upcoming moment among the 09:00 tick and every Balance card's next ask. Each firing handles everything due and arms the next one. The existing receiver already re-arms after reboot, app update and clock changes; editing a card's ask time or days re-arms too.
@@ -96,11 +96,12 @@ Track                              Dec
 |  Spent this month                  |
 |  11,840          (dot-matrix)      |
 |  ||| || |||| | ||||  (daily bars)  |
-|  Metro 1,240  EMIs 8,000  Other... |
+|  Metro 1,000  EMIs 8,000  Other... |
 +------------------------------------+
 +-----------------+ +----------------+
 | Metro      320  | | Train pass     |
 | about 7 rides   | | 4 days left    |
+| spent 1,000 Dec | |                |
 | [40] [60] [+]   | | [Renewed]      |
 +-----------------+ +----------------+
 +------------------------------------+

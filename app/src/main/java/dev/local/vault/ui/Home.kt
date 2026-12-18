@@ -127,7 +127,7 @@ fun Home(data: VaultData, open: (Int) -> Unit, sheet: (SheetKind) -> Unit, say: 
             }
         }
 
-        val recent = data.logins.sortedByDescending { maxOf(it.lastUsed, it.updated) }.take(4)
+        val recent = data.logins.sortedByDescending { maxOf(it.lastUsed, it.updated) }.distinctBy(::groupKey).take(4)
         Tile(Modifier.fillMaxWidth(), onClick = { open(1) }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row {

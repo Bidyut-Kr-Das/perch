@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -56,7 +58,9 @@ fun VaultScreen(data: VaultData, sheet: (SheetKind) -> Unit) {
         data.logins
             .filter { query.isEmpty() || it.title.lowercase().contains(query) || it.username.lowercase().contains(query) || it.urls.any { u -> u.lowercase().contains(query) } }
             .sortedWith(compareByDescending<Login> { it.lastUsed }.thenBy { it.title.lowercase() })
-            .map { it to logoKeys(it) }
+            // Same name, one tile; a search shows each matching login on its own.
+            .let { if (query.isEmpty()) it.groupBy(::groupKey).values.toList() else it.map(::listOf) }
+            .map { it to logoKeys(it.first()) }
     }
 
     LazyVerticalGrid(
@@ -84,13 +88,46 @@ fun VaultScreen(data: VaultData, sheet: (SheetKind) -> Unit) {
                 Modifier.padding(8.dp), size = 15.sp, color = p.muted,
             )
         }
-        items(list, key = { it.first.id }, contentType = { "login" }) { (l, keys) ->
-            Column(Modifier.press({ sheet(SheetKind.Entry(l.id)) }), horizontalAlignment = Alignment.CenterHorizontally) {
-                Logo(keys, l.title, 58.dp)
+        items(list, key = { it.first.first().id }, contentType = { "login" }) { (group, keys) ->
+            val l = group.first()
+            Column(Modifier.press({ sheet(if (group.size == 1) SheetKind.Entry(l.id) else SheetKind.Group(groupKey(l))) }), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box {
+                    Logo(keys, l.title, 58.dp)
+                    if (group.size > 1) T(
+                        "${group.size}", Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp).clip(RoundedCornerShape(50)).background(p.fg).padding(horizontal = 6.dp),
+                        size = 12.sp, color = p.onFg, weight = 700,
+                    )
+                }
                 Gap(8)
                 T(l.title, size = 12.sp, color = p.muted, lines = 1)
             }
         }
+    }
+}
+
+/** Logins with the same name share one tile in the vault: "Amazon" and "amazon" are one group. */
+fun groupKey(l: Login) = l.title.trim().lowercase()
+
+/** The accounts behind one grouped tile; tapping one opens it. */
+@Composable
+fun GroupSheet(group: List<Login>, open: (String) -> Unit) {
+    val p = LocalP.current
+    val first = group.first()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Logo(logoKeys(first), first.title, 52.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            T(first.title, size = 22.sp, weight = 700, lines = 1)
+            T("${group.size} accounts", size = 14.sp, color = p.muted)
+        }
+    }
+    Gap(18)
+    group.forEach { l ->
+        Tile(Modifier.fillMaxWidth(), color = p.raised, onClick = { open(l.id) }) {
+            T(l.username.ifEmpty { "No username" }, size = 17.sp, weight = 500, lines = 1)
+            if (l.urls.isNotEmpty()) T(l.urls.joinToString { Domains.registrable(it) ?: it }, size = 13.sp, color = p.muted, lines = 1)
+        }
+        Gap(8)
     }
 }
 

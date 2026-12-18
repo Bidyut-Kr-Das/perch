@@ -53,6 +53,7 @@ sealed interface SheetKind {
     data class LoanLine(val edit: Loan?) : SheetKind
     data class LoginEdit(val edit: Login?) : SheetKind
     data class Entry(val id: String) : SheetKind
+    data class Group(val key: String) : SheetKind
     data object Restore : SheetKind
     data object Password : SheetKind
 }
@@ -128,6 +129,9 @@ private fun Main(data: VaultData) {
             is SheetKind.LoginEdit -> Sheet({ sheet = null }) { LoginEditSheet(s.edit, close = { sheet = null }, say = say) }
             is SheetKind.Entry -> data.logins.firstOrNull { it.id == s.id }?.let { l ->
                 Sheet({ sheet = null }) { EntrySheet(l, edit = { sheet = SheetKind.LoginEdit(l) }, close = { sheet = null }, say = say) }
+            }
+            is SheetKind.Group -> data.logins.filter { groupKey(it) == s.key }.sortedByDescending { it.lastUsed }.takeIf { it.isNotEmpty() }?.let { g ->
+                Sheet({ sheet = null }) { GroupSheet(g, open = { sheet = SheetKind.Entry(it) }) }
             }
             SheetKind.Restore -> Sheet({ sheet = null }) { RestoreFlow(onDone = { sheet = null; say("Restored") }) }
             SheetKind.Password -> Sheet({ sheet = null }) { ChangePasswordSheet(close = { sheet = null }, say = say) }

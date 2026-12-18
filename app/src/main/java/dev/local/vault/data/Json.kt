@@ -30,7 +30,7 @@ object Json {
         password = o.getString("password"), urls = o.getJSONArray("urls").strings(),
         apps = o.getJSONArray("apps").objects().map { AppLink(it.getString("pkg"), it.getJSONArray("certs").strings().toSet()) },
         note = o.getString("note"), created = o.getLong("created"), updated = o.getLong("updated"), lastUsed = o.getLong("lastUsed"),
-    ).let { it.copy(title = niceTitle(it.title, it.apps)) } // also tidies logins imported before niceTitle existed
+    )
 
     private fun loan(l: Loan) = JSONObject()
         .put("id", l.id).put("lender", l.lender).put("kind", l.kind.name).put("emiPaise", l.emiPaise)

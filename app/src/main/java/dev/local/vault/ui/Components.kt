@@ -42,7 +42,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
@@ -75,6 +74,20 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.DelegatingNode
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
 
 /** Springs from the design: critically damped by default, a little bounce only after a gesture. */
 fun <T> calm() = spring<T>(dampingRatio = 1f, stiffness = 400f)
@@ -82,23 +95,43 @@ fun <T> flick() = spring<T>(dampingRatio = 0.8f, stiffness = 400f)
 
 /** Scales to 0.97 the instant a finger lands, springs back on release; tap and long-press callbacks. */
 fun Modifier.press(onClick: (() -> Unit)?, onLongClick: (() -> Unit)? = null): Modifier =
-    if (onClick == null && onLongClick == null) this else composed {
-        val scale = remember { Animatable(1f) }
-        val scope = rememberCoroutineScope()
-        val haptic = LocalHapticFeedback.current
-        graphicsLayer { scaleX = scale.value; scaleY = scale.value }
-            .pointerInput(onClick, onLongClick) {
-                detectTapGestures(
-                    onPress = {
-                        scope.launch { scale.animateTo(0.97f, spring(1f, 1500f)) }
-                        tryAwaitRelease()
-                        scope.launch { scale.animateTo(1f, spring(0.7f, 600f)) }
-                    },
-                    onTap = { onClick?.invoke() },
-                    onLongPress = onLongClick?.let { f -> { haptic.performHapticFeedback(HapticFeedbackType.LongPress); f() } },
-                )
-            }
+    if (onClick == null && onLongClick == null) this else this.then(PressElement(onClick, onLongClick))
+
+// A Modifier.Node, not composed {}: no per-tile composition, state or coroutine scope while a list scrolls.
+private data class PressElement(val onClick: (() -> Unit)?, val onLongClick: (() -> Unit)?) : ModifierNodeElement<PressNode>() {
+    override fun create() = PressNode(onClick, onLongClick)
+    override fun update(node: PressNode) = node.update(onClick, onLongClick)
+}
+
+private class PressNode(var onClick: (() -> Unit)?, var onLongClick: (() -> Unit)?) :
+    DelegatingNode(), LayoutModifierNode, PointerInputModifierNode, CompositionLocalConsumerModifierNode {
+    private val scale = Animatable(1f)
+    private val input = delegate(SuspendingPointerInputModifierNode {
+        detectTapGestures(
+            onPress = {
+                coroutineScope.launch { scale.animateTo(0.97f, spring(1f, 1500f)) }
+                tryAwaitRelease()
+                coroutineScope.launch { scale.animateTo(1f, spring(0.7f, 600f)) }
+            },
+            onTap = { onClick?.invoke() },
+            onLongPress = onLongClick?.let { { _ -> currentValueOf(LocalHapticFeedback).performHapticFeedback(HapticFeedbackType.LongPress); onLongClick?.invoke() } },
+        )
+    })
+
+    fun update(onClick: (() -> Unit)?, onLongClick: (() -> Unit)?) {
+        val reset = (this.onLongClick == null) != (onLongClick == null)
+        this.onClick = onClick; this.onLongClick = onLongClick
+        if (reset) input.resetPointerInputHandler()
     }
+
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val p = measurable.measure(constraints)
+        return layout(p.width, p.height) { p.placeWithLayer(0, 0) { scaleX = scale.value; scaleY = scale.value } }
+    }
+
+    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) = input.onPointerEvent(pointerEvent, pass, bounds)
+    override fun onCancelPointerInput() = input.onCancelPointerInput()
+}
 
 @Composable
 fun Tile(
@@ -231,42 +264,52 @@ fun Row2(modifier: Modifier = Modifier, gap: Dp = 8.dp, content: @Composable and
 
 // ---------- logos ----------
 
-private val parsedPaths = HashMap<String, androidx.compose.ui.graphics.Path>()
+/** What a logo shows, worked out once per (keys, title) and kept for the process. */
+private sealed interface Look
+private class AppLook(val bmp: ImageBitmap) : Look
+private class BundledLook(val path: androidx.compose.ui.graphics.Path, val color: Color) : Look
+private class LetterLook(val mark: String, val color: Color) : Look
+private val looks = java.util.concurrent.ConcurrentHashMap<Pair<List<String>, String>, Look>()
 
 /**
  * A site or app logo, offline. Order: the linked app's own icon, a bundled Simple Icons mark,
  * the icon of an installed app that opens the site, then a lettermark in the lender's or a derived color.
- * App icons are found off the main thread and kept for the whole process, so fast scrolling stays smooth.
+ * Resolved once off the main thread; after that a tile costs one map lookup.
  */
 @Composable
 fun Logo(keys: List<String>, title: String, size: Dp, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
+    val id = keys to title
+    val look = looks[id] ?: produceState<Look?>(null, id) {
+        value = withContext(Dispatchers.Default) { looks.getOrPut(id) { lookOf(ctx, keys, title) } }
+    }.value
     val shape = RoundedCornerShape(size * 0.28f)
-    val icon = remember(keys) {
-        keys.firstNotNullOfOrNull { k -> dev.local.vault.autofill.Domains.registrable(k)?.let { LogoData.ICONS[it] } ?: LogoData.ICONS[k] }
-            ?: keys.firstNotNullOfOrNull { k -> nameOf(k)?.let { bundledByName[it] } }
-    }
-    val appIcon by produceState(appIconFor(ctx, keys, icon != null, cachedOnly = true), keys) {
-        if (value == null) value = withContext(Dispatchers.Default) { appIconFor(ctx, keys, icon != null, cachedOnly = false) }
-    }
-    appIcon?.let { Image(it, title, modifier.size(size).clip(shape)); return }
-    Box(modifier.size(size).clip(shape).background(if (icon != null) Color.White else letterColor(title)), contentAlignment = Alignment.Center) {
-        if (icon != null) {
-            val path = remember(icon) { parsedPaths.getOrPut(icon.path) { PathParser().parsePathString(icon.path).toPath() } }
+    when (look) {
+        null -> Box(modifier.size(size))
+        is AppLook -> Image(look.bmp, title, modifier.size(size).clip(shape))
+        is BundledLook -> Box(modifier.size(size).clip(shape).background(Color.White), contentAlignment = Alignment.Center) {
             androidx.compose.foundation.Canvas(Modifier.size(size * 0.6f)) {
                 val s = this.size.minDimension / 24f
                 drawContext.transform.scale(s, s, androidx.compose.ui.geometry.Offset.Zero)
-                drawPath(path, Color(icon.color))
+                drawPath(look.path, look.color)
             }
-        } else {
-            val mark = Lenders.byName(title)?.mark ?: title.trim().take(1).uppercase()
-            T(mark, size = (size.value * if (mark.length > 2) 0.26f else 0.4f).sp, color = Color.White, weight = 700)
+        }
+        is LetterLook -> Box(modifier.size(size).clip(shape).background(look.color), contentAlignment = Alignment.Center) {
+            T(look.mark, size = (size.value * if (look.mark.length > 2) 0.26f else 0.4f).sp, color = Color.White, weight = 700)
         }
     }
 }
 
 @Composable
 fun Logo(key: String, title: String, size: Dp, modifier: Modifier = Modifier) = Logo(listOf(key), title, size, modifier)
+
+private fun lookOf(ctx: Context, keys: List<String>, title: String): Look {
+    val icon = keys.firstNotNullOfOrNull { k -> dev.local.vault.autofill.Domains.registrable(k)?.let { LogoData.ICONS[it] } ?: LogoData.ICONS[k] }
+        ?: keys.firstNotNullOfOrNull { k -> nameOf(k)?.let { bundledByName[it] } }
+    appIconFor(ctx, keys, icon != null)?.let { return AppLook(it) }
+    if (icon != null) return BundledLook(PathParser().parsePathString(icon.path).toPath(), Color(icon.color))
+    return LetterLook(Lenders.byName(title)?.mark ?: title.trim().take(1).uppercase(), letterColor(title))
+}
 
 private fun letterColor(title: String): Color {
     Lenders.byName(title)?.let { return Color(it.color) }
@@ -290,10 +333,9 @@ private val NO_ICON = Any()
 @Volatile private var browserPkgs: Set<String>? = null
 
 /** The linked app's icon, else (only when no bundled logo) the icon of an installed app that opens the site. */
-private fun appIconFor(ctx: Context, keys: List<String>, hasBundled: Boolean, cachedOnly: Boolean): ImageBitmap? {
+private fun appIconFor(ctx: Context, keys: List<String>, hasBundled: Boolean): ImageBitmap? {
     fun cached(k: String, make: () -> ImageBitmap?): ImageBitmap? {
         iconCache[k]?.let { return it as? ImageBitmap }
-        if (cachedOnly) return null
         return make().also { iconCache[k] = it ?: NO_ICON }
     }
     keys.filter { isPackageName(it) }.forEach { pkg -> cached("app:$pkg") { appIconOf(ctx, pkg) }?.let { return it } }

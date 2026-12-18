@@ -160,7 +160,11 @@ class VaultRepo(private val ctx: Context) {
             loans = data.loans
             loansUnreadable = false
         }
-        state = VaultState.Unlocked(data.copy(loans = loans))
+        // Logins imported before titles were tidied on import keep their URL as title: tidy and save them once.
+        val logins = data.logins.map { it.copy(title = niceTitle(it.title, it.apps)) }
+        val opened = data.copy(logins = logins, loans = loans)
+        if (logins != data.logins) persistVault(opened)
+        state = VaultState.Unlocked(opened)
         onChanged()
     }
 

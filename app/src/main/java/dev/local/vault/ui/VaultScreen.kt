@@ -52,9 +52,12 @@ fun VaultScreen(data: VaultData, sheet: (SheetKind) -> Unit) {
     val p = LocalP.current
     var q by remember { mutableStateOf(TextFieldValue()) }
     val query = q.text.trim().lowercase()
-    val list = data.logins
-        .filter { query.isEmpty() || it.title.lowercase().contains(query) || it.username.lowercase().contains(query) || it.urls.any { u -> u.lowercase().contains(query) } }
-        .sortedWith(compareByDescending<Login> { it.lastUsed }.thenBy { it.title.lowercase() })
+    val list = remember(data.logins, query) {
+        data.logins
+            .filter { query.isEmpty() || it.title.lowercase().contains(query) || it.username.lowercase().contains(query) || it.urls.any { u -> u.lowercase().contains(query) } }
+            .sortedWith(compareByDescending<Login> { it.lastUsed }.thenBy { it.title.lowercase() })
+            .map { it to logoKeys(it) }
+    }
 
     LazyVerticalGrid(
         GridCells.Fixed(4),
@@ -63,7 +66,7 @@ fun VaultScreen(data: VaultData, sheet: (SheetKind) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(18.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        item(span = { GridItemSpan(4) }) {
+        item(span = { GridItemSpan(4) }, contentType = "header") {
             Column {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
                     T("Vault", size = 30.sp, weight = 700)
@@ -81,9 +84,9 @@ fun VaultScreen(data: VaultData, sheet: (SheetKind) -> Unit) {
                 Modifier.padding(8.dp), size = 15.sp, color = p.muted,
             )
         }
-        items(list, key = { it.id }) { l ->
+        items(list, key = { it.first.id }, contentType = { "login" }) { (l, keys) ->
             Column(Modifier.press({ sheet(SheetKind.Entry(l.id)) }), horizontalAlignment = Alignment.CenterHorizontally) {
-                Logo(logoKeys(l), l.title, 58.dp)
+                Logo(keys, l.title, 58.dp)
                 Gap(8)
                 T(l.title, size = 12.sp, color = p.muted, lines = 1)
             }

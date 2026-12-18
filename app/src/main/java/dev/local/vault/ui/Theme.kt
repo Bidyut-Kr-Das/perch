@@ -51,7 +51,9 @@ fun T(
 )
 
 @Composable
-fun Num(text: String, size: TextUnit, modifier: Modifier = Modifier, color: Color = LocalP.current.fg) = BasicText(
+/** Dot-matrix number. [fit] shrinks it (down to half) instead of clipping when the space is narrow or the font scale is large. */
+fun Num(text: String, size: TextUnit, modifier: Modifier = Modifier, color: Color = LocalP.current.fg, fit: Boolean = false) = BasicText(
     text, modifier, style = TextStyle(fontFamily = Doto, fontSize = size, color = color, letterSpacing = (-0.02).em, lineHeight = size * 0.95),
-    maxLines = 1,
+    maxLines = 1, softWrap = false,
+    autoSize = if (fit) androidx.compose.foundation.text.TextAutoSize.StepBased(size * 0.5f, size, 2.sp) else null,
 )

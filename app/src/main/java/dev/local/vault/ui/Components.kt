@@ -15,6 +15,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -70,6 +71,8 @@ import androidx.compose.ui.unit.sp
 import dev.local.vault.loans.Lenders
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.coroutines.Dispatchers
@@ -431,5 +434,53 @@ fun BoxScope.Toast(text: String?, action: Pair<String, () -> Unit>? = null) {
                 T(label, size = 14.sp, color = p.fg, weight = 700)
             }
         }
+    }
+}
+
+/**
+ * Swipe right to confirm (mark paid, settle). [label] shows underneath as the tile slides; the release velocity decides,
+ * so a short flick counts. Rubber-bands left and past 60%.
+ */
+@Composable
+fun SwipeToConfirm(key: Any, onConfirm: () -> Unit, modifier: Modifier = Modifier, label: String = "Paid", content: @Composable (Modifier) -> Unit) {
+    val p = LocalP.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val x = remember(key) { Animatable(0f) }
+    var width by remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
+    Box(modifier.clip(RoundedCornerShape(26.dp)).background(p.fg).onSizeChanged { width = it.width.toFloat() }) {
+        T(label, Modifier.align(Alignment.CenterStart).padding(start = 26.dp).graphicsLayer { alpha = (x.value / (width * 0.4f)).coerceIn(0f, 1f) },
+            size = 22.sp, color = p.onFg, weight = 700)
+        content(
+            Modifier.graphicsLayer { translationX = x.value }.pointerInput(key) {
+                val vt = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                detectHorizontalDragGestures(
+                    onDragStart = { vt.resetTracking() },
+                    onHorizontalDrag = { ch, d ->
+                        ch.consume()
+                        vt.addPosition(ch.uptimeMillis, ch.position)
+                        val nx = x.value + d
+                        val max = width * 0.6f
+                        val banded = when { nx < 0 -> nx * 0.3f; nx > max -> max + (nx - max) * 0.3f; else -> nx }
+                        scope.launch { x.snapTo(banded) }
+                    },
+                    onDragEnd = {
+                        val v = vt.calculateVelocity().x
+                        scope.launch {
+                            if (x.value + v * 0.2f > width * 0.45f) {
+                                x.animateTo(width, calm(), initialVelocity = v)
+                                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                onConfirm()
+                                x.snapTo(-width * 0.25f)
+                                x.animateTo(0f, flick())
+                            } else {
+                                x.animateTo(0f, flick(), initialVelocity = v)
+                            }
+                        }
+                    },
+                    onDragCancel = { scope.launch { x.animateTo(0f, flick()) } },
+                )
+            },
+        )
     }
 }

@@ -34,7 +34,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.local.vault.data.BalanceCard
 import dev.local.vault.data.Loan
+import dev.local.vault.data.PassCard
 import dev.local.vault.data.Login
 import dev.local.vault.data.VaultData
 import dev.local.vault.data.VaultState
@@ -56,6 +58,14 @@ sealed interface SheetKind {
     data class Group(val key: String) : SheetKind
     data object Restore : SheetKind
     data object Password : SheetKind
+    data object Add : SheetKind
+    data object Spent : SheetKind
+    data object NewCard : SheetKind
+    data class BalanceAction(val id: String) : SheetKind
+    data class Renew(val id: String) : SheetKind
+    data class Month(val ym: java.time.YearMonth) : SheetKind
+    /** [kind] is balance, pass or pay; [edit] is the card id when editing. */
+    data class CardForm(val kind: String, val edit: String?) : SheetKind
 }
 
 @Composable
@@ -98,6 +108,7 @@ fun rememberBg() = rememberCoroutineScope().let { remember(it) { CoroutineScopeH
 
 @Composable
 private fun Main(data: VaultData) {
+    val repo = LocalContext.current.repo
     var tab by remember { mutableIntStateOf(0) }
     var sheet by remember { mutableStateOf<SheetKind?>(null) }
     var toast by remember { mutableStateOf<String?>(null) }
@@ -116,12 +127,12 @@ private fun Main(data: VaultData) {
             when (t) {
                 0 -> Home(data, open = { tab = it }, sheet = { sheet = it }, say = sayWith)
                 1 -> VaultScreen(data, sheet = { sheet = it })
-                2 -> LoansScreen(sheet = { sheet = it })
+                2 -> TrackScreen(sheet = { sheet = it }, say = sayWith)
                 else -> SettingsScreen(sheet = { sheet = it }, say = say)
             }
         }
         NavPill(tab, Modifier.align(Alignment.BottomCenter), onTab = { tab = it }, onAdd = {
-            sheet = if (tab == 1) SheetKind.LoginEdit(null) else SheetKind.LoanLine(null)
+            sheet = if (tab == 1) SheetKind.LoginEdit(null) else SheetKind.Add
         })
         Toast(toast, toastAction?.let { (label, f) -> label to { f(); toast = null; toastAction = null } })
         when (val s = sheet) {
@@ -135,6 +146,19 @@ private fun Main(data: VaultData) {
             }
             SheetKind.Restore -> Sheet({ sheet = null }) { RestoreFlow(onDone = { sheet = null; say("Restored") }) }
             SheetKind.Password -> Sheet({ sheet = null }) { ChangePasswordSheet(close = { sheet = null }, say = say) }
+            SheetKind.Add -> Sheet({ sheet = null }) { AddSheet(sheet = { sheet = it }) }
+            SheetKind.Spent -> Sheet({ sheet = null }) { SpentSheet(close = { sheet = null }, say = sayWith) }
+            SheetKind.NewCard -> Sheet({ sheet = null }) { NewCardSheet(sheet = { sheet = it }) }
+            is SheetKind.BalanceAction -> (repo.track.cards.firstOrNull { it.id == s.id } as? BalanceCard)?.let { c ->
+                Sheet({ sheet = null }) { BalanceActionSheet(c, close = { sheet = null }, say = sayWith) }
+            }
+            is SheetKind.Renew -> (repo.track.cards.firstOrNull { it.id == s.id } as? PassCard)?.let { c ->
+                Sheet({ sheet = null }) { RenewSheet(c, close = { sheet = null }, say = sayWith) }
+            }
+            is SheetKind.Month -> Sheet({ sheet = null }) { MonthSheet(s.ym, say = sayWith) }
+            is SheetKind.CardForm -> Sheet({ sheet = null }) {
+                CardFormSheet(s.kind, s.edit?.let { id -> repo.track.cards.firstOrNull { it.id == id } }, close = { sheet = null }, say = say)
+            }
             null -> {}
         }
     }
@@ -143,7 +167,7 @@ private fun Main(data: VaultData) {
 @Composable
 private fun NavPill(tab: Int, modifier: Modifier, onTab: (Int) -> Unit, onAdd: () -> Unit) {
     val p = LocalP.current
-    val items = listOf("Home", "Vault", "Loans")
+    val items = listOf("Home", "Vault", "Track")
     val w = 80.dp
     val x by animateDpAsState(w * tab.coerceAtMost(2), flick(), label = "pill")
     Row(modifier.navigationBarsPadding().padding(bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {

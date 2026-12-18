@@ -52,31 +52,7 @@ import java.util.UUID
 fun ordinal(n: Int) = "$n" + when { n in 11..13 -> "th"; n % 10 == 1 -> "st"; n % 10 == 2 -> "nd"; n % 10 == 3 -> "rd"; else -> "th" }
 
 @Composable
-fun LoansScreen(sheet: (SheetKind) -> Unit) {
-    val repo = LocalContext.current.repo
-    val p = LocalP.current
-    val today = LocalDate.now()
-    val loans = dev.local.vault.track.TrackMath.loans(repo.track).sortedBy { LoanMath.nextDue(it, today) ?: LocalDate.MAX }
-    Column(
-        Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(top = 10.dp, bottom = 110.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
-            T("Loans", size = 30.sp, weight = 700)
-            Spacer(Modifier.weight(1f))
-            T("${loans.size} active", size = 15.sp, color = p.muted)
-        }
-        if (loans.isEmpty()) {
-            Tile(Modifier.fillMaxWidth(), onClick = { sheet(SheetKind.LoanLine(null)) }) {
-                T("No loans yet. Tap here or + and type one line.", color = p.muted)
-            }
-        }
-        loans.forEach { l -> LoanTile(l, today) { sheet(SheetKind.LoanLine(l)) } }
-    }
-}
-
-@Composable
-private fun LoanTile(l: Loan, today: LocalDate, onClick: () -> Unit) {
+internal fun LoanTile(l: Loan, today: LocalDate, onClick: () -> Unit) {
     val p = LocalP.current
     val month = LoanMath.nextDueMonth(l)
     val left = LoanMath.emisLeft(l)

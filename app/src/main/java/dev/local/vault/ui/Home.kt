@@ -154,50 +154,13 @@ fun Home(data: VaultData, open: (Int) -> Unit, sheet: (SheetKind) -> Unit, say: 
 @Composable
 private fun NextEmiTile(loan: Loan, today: LocalDate, onPaid: (YearMonth) -> Unit, onOpen: () -> Unit) {
     val p = LocalP.current
-    val haptic = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
     val month = LoanMath.nextDueMonth(loan) ?: return
     val due = LoanMath.dueDate(loan, month)
     val days = ChronoUnit.DAYS.between(today, due)
     val urgent = days <= 3
-    val x = remember(loan.id, month) { Animatable(0f) }
-    var width by remember { mutableFloatStateOf(1f) }
-
-    Box(Modifier.fillMaxWidth().height(236.dp).clip(RoundedCornerShape(26.dp)).background(p.fg).onSizeChanged { width = it.width.toFloat() }) {
-        // Revealed under the tile while swiping.
-        T("Paid", Modifier.align(Alignment.CenterStart).padding(start = 26.dp).alpha((x.value / (width * 0.4f)).coerceIn(0f, 1f)), size = 22.sp, color = p.onFg, weight = 700)
+    SwipeToConfirm(loan.id to month, onConfirm = { onPaid(month) }, Modifier.fillMaxWidth().height(236.dp)) { swipe ->
         Tile(
-            Modifier.fillMaxSize().graphicsLayer { translationX = x.value }
-                .pointerInput(loan.id, month) {
-                    val vt = VelocityTracker()
-                    detectHorizontalDragGestures(
-                        onDragStart = { vt.resetTracking() },
-                        onHorizontalDrag = { ch, d ->
-                            ch.consume()
-                            vt.addPosition(ch.uptimeMillis, ch.position)
-                            val nx = x.value + d
-                            // Rubber band: resists dragging left and past 60% to the right.
-                            val max = width * 0.6f
-                            val banded = when { nx < 0 -> nx * 0.3f; nx > max -> max + (nx - max) * 0.3f; else -> nx }
-                            scope.launch { x.snapTo(banded) }
-                        },
-                        onDragEnd = {
-                            val v = vt.calculateVelocity().x
-                            val projected = x.value + v * 0.2f
-                            scope.launch {
-                                if (projected > width * 0.45f) {
-                                    x.animateTo(width, calm(), initialVelocity = v)
-                                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                                    onPaid(month)
-                                    x.snapTo(-width * 0.25f)
-                                    x.animateTo(0f, flick())
-                                } else {
-                                    x.animateTo(0f, flick(), initialVelocity = v)
-                                }
-                            }
-                        },
-                    )
-                },
+            Modifier.fillMaxSize().then(swipe),
             onClick = onOpen,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

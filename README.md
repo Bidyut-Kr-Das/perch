@@ -1,9 +1,13 @@
 # Vault
 
-A private Android password manager and EMI tracker. It is fully offline: the app has no internet permission at all. It is meant to be sideloaded for the owner, family and friends.
+A private Android password manager and money tracker (EMIs, Metro card, passes, payments, monthly spending). It is fully offline: the app has no internet permission at all. It is meant to be sideloaded for the owner, family and friends.
 
 - **Passwords**: suggested right below the login field while you sign in to apps and websites, through Android autofill. New logins are offered for saving.
-- **Loans**: added by typing one line, like `axis car 12450 on 5th till mar 2029`. Vault reminds you 3 days before each EMI, and again on the due day if it isn't marked paid. "Mark paid" works straight from the notification.
+- **Track**: one tab for everything money that repeats, plus a monthly spending total.
+  - **Loan** cards are added by typing one line, like `axis car 12450 on 5th till mar 2029`. Vault reminds you 3 days before each EMI, and again on the due day if it isn't marked paid. "Mark paid" works straight from the notification.
+  - **Balance** cards (like the Metro card) keep a balance. Recharging counts as spending; a ride only uses the card's balance. A daily notification at the card's time asks "Metro today?" with your own fare buttons.
+  - **Pass** cards count down to a valid-till date; renewing asks for the new date. **Pay** cards remind you to pay someone by a date, once or monthly.
+  - **Spent** logs a one-off expense. Every money movement is one entry in a log, so balances and the month total always agree, and every action has Undo.
 - **Backup**: an encrypted file in your Google Drive, written through Android's file picker. The Drive app does the uploading, so Vault never talks to the network.
 
 Design: `docs/superpowers/specs/2026-12-16-vault-app-design.md`. Plan: `docs/superpowers/plans/2026-12-16-vault-app.md`.
@@ -13,7 +17,7 @@ Design: `docs/superpowers/specs/2026-12-16-vault-app-design.md`. Plan: `docs/sup
 Requirements: JDK 17+ (Android Studio's bundled JBR works) and the Android SDK with platform 37.
 
 ```bash
-./gradlew testDebugUnitTest      # 47 unit tests: crypto (RFC test vectors), vault format, loans, parser, domains, CSV and Credential Exchange import, reminders
+./gradlew testDebugUnitTest      # 67 unit tests: crypto (RFC test vectors), vault format, loans, parser, domains, CSV and Credential Exchange import, Track math, JSON and migration, reminders
 ./gradlew lintRelease            # Android lint; fails on errors such as calling an API newer than minSdk 28
 ./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew assembleRelease        # R8 full optimization + resource shrinking, about 2.3 MB
@@ -69,7 +73,7 @@ To move passwords in from Google Password Manager: in Vault go to Settings, Impo
 | Thing | Protection |
 |---|---|
 | Passwords at rest | AES-256-GCM under a random vault key. The vault key is wrapped three ways: by the master password (Argon2id, 64 MiB, at least 3 passes, tuned per device), by the recovery code (HKDF), and by a hardware Keystore key that needs a fresh strong fingerprint match, which a new fingerprint enrollment invalidates. |
-| Loans | AES-256-GCM under a hardware Keystore key with no user auth, so reminders work while locked. Readable on an unlocked phone, by design. |
+| Track (loans, cards, spending log) | AES-256-GCM under a hardware Keystore key with no user auth, so reminders and notification buttons work while locked. Readable on an unlocked phone, by design. |
 | Backup file | Same format as the vault: the header is authenticated by the body's GCM tag, and invalid Argon2 parameters are rejected before any work is done. |
 | Network | No `INTERNET` permission. The build fails if one appears. |
 | Screen | `FLAG_SECURE` in release builds: no screenshots, blank in recents. Every Vault window is excluded from autofill, so no other autofill service sees the master password. |

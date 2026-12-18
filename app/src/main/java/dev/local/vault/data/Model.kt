@@ -45,4 +45,4 @@ data class Loan(
     val created: Long,
 )
 
-data class VaultData(val logins: List<Login>, val loans: List<Loan>)
+data class VaultData(val logins: List<Login>, val track: TrackData)

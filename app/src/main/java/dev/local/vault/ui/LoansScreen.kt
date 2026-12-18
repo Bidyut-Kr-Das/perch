@@ -56,7 +56,7 @@ fun LoansScreen(sheet: (SheetKind) -> Unit) {
     val repo = LocalContext.current.repo
     val p = LocalP.current
     val today = LocalDate.now()
-    val loans = repo.loans.sortedBy { LoanMath.nextDue(it, today) ?: LocalDate.MAX }
+    val loans = dev.local.vault.track.TrackMath.loans(repo.track).sortedBy { LoanMath.nextDue(it, today) ?: LocalDate.MAX }
     Column(
         Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(top = 10.dp, bottom = 110.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -186,7 +186,10 @@ fun LoanLineSheet(edit: Loan?, close: () -> Unit, say: (String) -> Unit) {
     Gap(14)
     Button(if (edit == null) "Add loan" else "Save", Modifier.fillMaxWidth(), enabled = draft.complete) {
         val l = toLoan(draft, edit)
-        repo.upsertLoan(l)
+        repo.editTrack { t ->
+            val notify = (t.cards.firstOrNull { it.id == l.id } as? dev.local.vault.data.LoanCard)?.notify ?: true
+            dev.local.vault.track.TrackOps.upsertCard(t, dev.local.vault.data.LoanCard(l.copy(paid = emptySet()), notify))
+        }
         if (edit == null && Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notify.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -196,7 +199,7 @@ fun LoanLineSheet(edit: Loan?, close: () -> Unit, say: (String) -> Unit) {
     if (edit != null) {
         Gap(8)
         Button(if (confirmDelete) "Tap again to delete" else "Delete loan", Modifier.fillMaxWidth(), danger = confirmDelete, quiet = !confirmDelete) {
-            if (confirmDelete) { repo.deleteLoan(edit.id); say("Deleted"); close() } else confirmDelete = true
+            if (confirmDelete) { repo.editTrack { dev.local.vault.track.TrackOps.deleteCard(it, edit.id) }; say("Deleted"); close() } else confirmDelete = true
         }
     }
 }

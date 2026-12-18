@@ -10,7 +10,7 @@ import dev.local.vault.crypto.Kdf
 import dev.local.vault.crypto.Keystore
 import dev.local.vault.crypto.RecoveryCode
 import java.io.File
-import java.time.YearMonth
+import dev.local.vault.track.TrackMath
 import javax.crypto.Cipher
 import kotlin.math.min
 
@@ -21,23 +21,24 @@ sealed interface VaultState {
 }
 
 /**
- * The single owner of vault and loan data. Blocking calls (Argon2 takes about a second): call them off the main thread.
+ * The single owner of vault and track data. Blocking calls (Argon2 takes about a second): call them off the main thread.
  * Passwords exist in memory only while unlocked; [lock] drops them and zero-fills the vault key.
  */
 class VaultRepo(private val ctx: Context) {
     private val vaultFile = File(ctx.filesDir, "vault.bin")
     private val loansFile = File(ctx.filesDir, "loans.bin")
+    private val trackFile = File(ctx.filesDir, "track.bin")
     private val bioFile = File(ctx.filesDir, "bio.bin")
     val meta = ctx.getSharedPreferences("meta", Context.MODE_PRIVATE)
 
     private var header: Header? = null
-    // Declared before [loans] so readLoans() can set it during construction.
-    private var loansUnreadable = false
+    // Declared before [track] so readTrack() can set it during construction.
+    private var trackUnreadable = false
     private var vk: ByteArray? = null
 
     var state: VaultState by mutableStateOf(if (vaultFile.exists()) VaultState.Locked else VaultState.NotSetUp)
         private set
-    var loans: List<Loan> by mutableStateOf(readLoans())
+    var track: TrackData by mutableStateOf(readTrack())
         private set
 
     /** Called after any change that the backup should pick up. Set by the app to schedule an automatic backup. */
@@ -57,7 +58,7 @@ class VaultRepo(private val ctx: Context) {
         val entropy = Kdf.random(32)
         val (h, key) = VaultFormat.create(pw, entropy, tuneParams())
         header = h; vk = key
-        val data = VaultData(emptyList(), loans)
+        val data = VaultData(emptyList(), track)
         Files.writeAtomic(vaultFile, VaultFormat.write(h, key, data, System.currentTimeMillis()))
         state = VaultState.Unlocked(data)
         return RecoveryCode.encode(entropy, words).also { entropy.fill(0) }
@@ -153,16 +154,16 @@ class VaultRepo(private val ctx: Context) {
     private fun open(file: ByteArray, h: Header, key: ByteArray) {
         val (data, _) = VaultFormat.readBody(file, key)
         header = h; vk = key
-        // loans.bin is the source of truth for loans; the vault copy only matters for backups and restores.
-        // If loans.bin could not be read, fall back to the copy inside the vault instead of losing them.
-        if (loansUnreadable && data.loans.isNotEmpty()) {
-            Files.writeAtomic(loansFile, Keystore.sealLoans(Json.encodeLoans(data.loans)))
-            loans = data.loans
-            loansUnreadable = false
+        // track.bin is the source of truth; the vault copy only matters for backups and restores.
+        // If track.bin could not be read, fall back to the copy inside the vault instead of losing it.
+        if (trackUnreadable && data.track != TrackData.EMPTY) {
+            Files.writeAtomic(trackFile, Keystore.sealLoans(Json.encodeTrack(data.track)))
+            track = data.track
+            trackUnreadable = false
         }
         // Logins imported before titles were tidied on import keep their URL as title: tidy and save them once.
         val logins = data.logins.map { it.copy(title = niceTitle(it.title, it.apps)) }
-        val opened = data.copy(logins = logins, loans = loans)
+        val opened = data.copy(logins = logins, track = track)
         if (logins != data.logins) persistVault(opened)
         state = VaultState.Unlocked(opened)
         onChanged()
@@ -200,7 +201,7 @@ class VaultRepo(private val ctx: Context) {
 
     private fun editLogins(f: (List<Login>) -> List<Login>) {
         val u = unlocked ?: return
-        val data = u.data.copy(logins = f(u.data.logins), loans = loans)
+        val data = u.data.copy(logins = f(u.data.logins), track = track)
         persistVault(data)
         state = VaultState.Unlocked(data)
     }
@@ -217,32 +218,40 @@ class VaultRepo(private val ctx: Context) {
         onChanged()
     }
 
-    // ---------- loans (work while locked) ----------
+    // ---------- track (works while locked) ----------
 
-    /** Never treats an unreadable file as "no loans": it is kept as loans.bin.bad and restored from the vault copy on unlock. */
-    private fun readLoans(): List<Loan> = try {
-        Files.read(loansFile)?.let { Json.decodeLoans(Keystore.openLoans(it)) } ?: emptyList()
+    /**
+     * Never treats an unreadable file as "nothing tracked": it is kept as track.bin.bad and restored from the vault copy on unlock.
+     * A first run after the update moves loans.bin into track.bin, and deletes loans.bin only once track.bin is written.
+     */
+    private fun readTrack(): TrackData = try {
+        Files.read(trackFile)?.let { Json.decodeTrack(Keystore.openLoans(it)) }
+            ?: Files.read(loansFile)?.let { old ->
+                TrackMath.migrate(Json.decodeLoans(Keystore.openLoans(old))).also {
+                    Files.writeAtomic(trackFile, Keystore.sealLoans(Json.encodeTrack(it)))
+                    loansFile.delete()
+                }
+            }
+            ?: TrackData.EMPTY
     } catch (e: Exception) {
-        loansUnreadable = true
-        loansFile.renameTo(File(ctx.filesDir, "loans.bin.bad"))
-        emptyList()
+        trackUnreadable = true
+        if (trackFile.exists()) trackFile.renameTo(File(ctx.filesDir, "track.bin.bad"))
+        else loansFile.renameTo(File(ctx.filesDir, "loans.bin.bad"))
+        TrackData.EMPTY
     }
 
-    fun reloadLoans() {
-        loans = readLoans()
+    fun reloadTrack() {
+        track = readTrack()
     }
 
+    /** Callers that offer Undo capture `val before = repo.track` first and undo with `editTrack { before }`. */
     @Synchronized
-    private fun saveLoans(new: List<Loan>) {
-        Files.writeAtomic(loansFile, Keystore.sealLoans(Json.encodeLoans(new)))
-        loans = new
-        unlocked?.let { u -> VaultState.Unlocked(u.data.copy(loans = new)).also { persistVault(it.data); state = it } } ?: markDirty()
+    fun editTrack(f: (TrackData) -> TrackData) {
+        val new = f(track)
+        Files.writeAtomic(trackFile, Keystore.sealLoans(Json.encodeTrack(new)))
+        track = new
+        unlocked?.let { u -> VaultState.Unlocked(u.data.copy(track = new)).also { persistVault(it.data); state = it } } ?: markDirty()
     }
-
-    @Synchronized fun upsertLoan(l: Loan) = saveLoans(loans.filterNot { it.id == l.id } + l)
-    @Synchronized fun deleteLoan(id: String) = saveLoans(loans.filterNot { it.id == id })
-    @Synchronized fun markPaid(id: String, m: YearMonth) = saveLoans(loans.map { if (it.id == id) it.copy(paid = it.paid + m) else it })
-    @Synchronized fun unmarkPaid(id: String, m: YearMonth) = saveLoans(loans.map { if (it.id == id) it.copy(paid = it.paid - m) else it })
 
     // ---------- backup, restore, password ----------
 
@@ -250,7 +259,7 @@ class VaultRepo(private val ctx: Context) {
     @Synchronized
     fun backupBytes(): ByteArray? {
         val u = unlocked ?: return null
-        return VaultFormat.write(header ?: return null, vk ?: return null, u.data.copy(loans = loans), System.currentTimeMillis())
+        return VaultFormat.write(header ?: return null, vk ?: return null, u.data.copy(track = track), System.currentTimeMillis())
     }
 
     /** Replaces everything with the backup. With a recovery phrase, [newPw] becomes the master password. */
@@ -266,8 +275,10 @@ class VaultRepo(private val ctx: Context) {
         val (data, _) = VaultFormat.readBody(file, key)
         disableBio()
         Files.writeAtomic(vaultFile, VaultFormat.write(h, key, data, System.currentTimeMillis()))
-        Files.writeAtomic(loansFile, Keystore.sealLoans(Json.encodeLoans(data.loans)))
-        loans = data.loans
+        Files.writeAtomic(trackFile, Keystore.sealLoans(Json.encodeTrack(data.track)))
+        loansFile.delete()
+        track = data.track
+        trackUnreadable = false
         header = h; vk = key
         state = VaultState.Unlocked(data)
         markDirty()
@@ -276,8 +287,6 @@ class VaultRepo(private val ctx: Context) {
         false
     }
 
-    /** Only while unlocked, after [checkPassword]. The recovery code keeps working. */
-    @Synchronized
     /** True when the fingerprint-unlocked cipher opens this vault's key: proof enough to set a new password without the old one. */
     fun checkBio(authenticated: Cipher): Boolean {
         val b = Files.read(bioFile) ?: return false
@@ -289,6 +298,8 @@ class VaultRepo(private val ctx: Context) {
         }
     }
 
+    /** Only while unlocked, after [checkPassword]. The recovery code keeps working. */
+    @Synchronized
     fun changePassword(newPw: CharArray): Boolean {
         val u = unlocked ?: return false
         header = VaultFormat.rewrapPassword(header ?: return false, vk ?: return false, newPw)

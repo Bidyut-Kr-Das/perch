@@ -17,6 +17,8 @@ object TrackMath {
     fun loanOf(c: LoanCard, entries: List<Entry>): Loan =
         c.loan.copy(paid = entries.filter { it.cardId == c.id && it.kind == EntryKind.SPEND }.mapNotNull { it.settles }.toSet())
 
+    fun loans(t: TrackData): List<Loan> = t.cards.filterIsInstance<LoanCard>().map { loanOf(it, t.entries) }
+
     fun balance(c: BalanceCard, entries: List<Entry>): Long = c.openingPaise + entries.filter { it.cardId == c.id }
         .sumOf { if (it.kind == EntryKind.SPEND) it.amountPaise else -it.amountPaise }
 

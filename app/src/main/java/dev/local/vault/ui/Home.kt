@@ -78,7 +78,7 @@ fun Home(data: VaultData, open: (Int) -> Unit, sheet: (SheetKind) -> Unit, say: 
     val repo = ctx.repo
     val p = LocalP.current
     val today = LocalDate.now()
-    val loans = repo.loans
+    val loans = dev.local.vault.track.TrackMath.loans(repo.track)
     val active = loans.filter { LoanMath.nextDueMonth(it) != null }.sortedBy { LoanMath.nextDue(it, today) }
     val next = active.firstOrNull()
     val thisMonth = YearMonth.from(today)
@@ -104,8 +104,9 @@ fun Home(data: VaultData, open: (Int) -> Unit, sheet: (SheetKind) -> Unit, say: 
             }
         } else {
             NextEmiTile(next, today, onPaid = { m ->
-                repo.markPaid(next.id, m)
-                say("${next.lender} marked paid", "Undo" to { repo.unmarkPaid(next.id, m) })
+                val before = repo.track
+                repo.editTrack { dev.local.vault.track.TrackOps.markLoanPaid(it, next.id, m, today) }
+                say("${next.lender} marked paid", "Undo" to { repo.editTrack { before } })
             }, onOpen = { open(2) })
         }
 

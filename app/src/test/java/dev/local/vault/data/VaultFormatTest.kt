@@ -2,6 +2,7 @@ package dev.local.vault.data
 
 import dev.local.vault.crypto.Argon2Params
 import dev.local.vault.crypto.Kdf
+import java.time.LocalDate
 import java.time.YearMonth
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -18,10 +19,12 @@ class VaultFormatTest {
                 note = "n", created = 1, updated = 2, lastUsed = 3,
             ),
         ),
-        loans = listOf(
-            Loan("l1", "Axis Bank", LoanKind.CAR, 1_245_000, 5, YearMonth.of(2029, 3), setOf(YearMonth.of(2026, 12)), 9),
+        track = TrackData(
+            cards = listOf(LoanCard(Loan("l1", "Axis Bank", LoanKind.CAR, 1_245_000, 5, YearMonth.of(2029, 3), emptySet(), 9))),
+            entries = listOf(Entry("e1", 1_245_000, LocalDate.of(2026, 12, 5), EntryKind.SPEND, "l1", "Axis Bank", YearMonth.of(2026, 12), "EMI")),
         ),
     )
+    private val loans = listOf(Loan("l1", "Axis Bank", LoanKind.CAR, 1_245_000, 5, YearMonth.of(2029, 3), setOf(YearMonth.of(2026, 12)), 9))
 
     private fun newVault(pw: String = "correct horse") = VaultFormat.create(pw.toCharArray(), Kdf.random(32).also { rec = it }, fast)
     private lateinit var rec: ByteArray
@@ -29,7 +32,7 @@ class VaultFormatTest {
     @Test
     fun jsonRoundTripAllFields() {
         assertEquals(data, Json.decode(Json.encode(data)))
-        assertEquals(data.loans, Json.decodeLoans(Json.encodeLoans(data.loans)))
+        assertEquals(loans, Json.decodeLoans(Json.encodeLoans(loans)))
     }
 
     @Test

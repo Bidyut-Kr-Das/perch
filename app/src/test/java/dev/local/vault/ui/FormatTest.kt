@@ -13,6 +13,13 @@ class FormatTest {
     }
 
     @Test
+    fun negativeAmounts() {
+        assertEquals("-₹40.50", formatRupees(-4050))
+        assertEquals("-1,500", groupIndian(-1500))
+        assertEquals("-₹1,50,000", formatRupees(-15_000_000))
+    }
+
+    @Test
     fun compact() {
         assertEquals("45.7K", compactRupees(4_565_000))
         assertEquals("2.5L", compactRupees(25_000_000))

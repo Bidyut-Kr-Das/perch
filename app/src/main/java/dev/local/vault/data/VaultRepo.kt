@@ -32,8 +32,9 @@ class VaultRepo(private val ctx: Context) {
     val meta = ctx.getSharedPreferences("meta", Context.MODE_PRIVATE)
 
     private var header: Header? = null
-    // Declared before [track] so readTrack() can set it during construction.
-    private var trackUnreadable = false
+    // Declared before [track] so readTrack() can set it during construction. Read from disk, so it survives a restart:
+    // a set-aside file means the vault copy must restore the data on the next unlock.
+    private var trackUnreadable = badFiles().any { it.exists() }
     private var vk: ByteArray? = null
 
     var state: VaultState by mutableStateOf(if (vaultFile.exists()) VaultState.Locked else VaultState.NotSetUp)
@@ -159,12 +160,13 @@ class VaultRepo(private val ctx: Context) {
         if (trackUnreadable && data.track != TrackData.EMPTY) {
             Files.writeAtomic(trackFile, Keystore.sealLoans(Json.encodeTrack(data.track)))
             track = data.track
-            trackUnreadable = false
+            keepBadFiles()
         }
         // Logins imported before titles were tidied on import keep their URL as title: tidy and save them once.
         val logins = data.logins.map { it.copy(title = niceTitle(it.title, it.apps)) }
         val opened = data.copy(logins = logins, track = track)
-        if (logins != data.logins) persistVault(opened)
+        // Also refresh the vault copy with changes made while locked (notification rides, Mark paid), so it never goes stale.
+        if (logins != data.logins || track != data.track) persistVault(opened)
         state = VaultState.Unlocked(opened)
         onChanged()
     }
@@ -240,17 +242,23 @@ class VaultRepo(private val ctx: Context) {
         TrackData.EMPTY
     }
 
-    fun reloadTrack() {
-        track = readTrack()
-    }
-
     /** Callers that offer Undo capture `val before = repo.track` first and undo with `editTrack { before }`. */
     @Synchronized
     fun editTrack(f: (TrackData) -> TrackData) {
+        // track.bin was unreadable and the real data waits in the vault copy: writing now would replace it with a near-empty file.
+        if (trackUnreadable && unlocked == null) return
         val new = f(track)
         Files.writeAtomic(trackFile, Keystore.sealLoans(Json.encodeTrack(new)))
         track = new
         unlocked?.let { u -> VaultState.Unlocked(u.data.copy(track = new)).also { persistVault(it.data); state = it } } ?: markDirty()
+    }
+
+    private fun badFiles() = listOf(File(ctx.filesDir, "track.bin.bad"), File(ctx.filesDir, "loans.bin.bad"))
+
+    /** After a restore the set-aside files are kept under another name, never deleted, in case they are ever needed. */
+    private fun keepBadFiles() {
+        badFiles().filter { it.exists() }.forEach { it.renameTo(File(it.parentFile, it.name + ".kept-" + System.currentTimeMillis())) }
+        trackUnreadable = false
     }
 
     // ---------- backup, restore, password ----------
@@ -278,7 +286,7 @@ class VaultRepo(private val ctx: Context) {
         Files.writeAtomic(trackFile, Keystore.sealLoans(Json.encodeTrack(data.track)))
         loansFile.delete()
         track = data.track
-        trackUnreadable = false
+        keepBadFiles()
         header = h; vk = key
         state = VaultState.Unlocked(data)
         markDirty()

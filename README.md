@@ -17,7 +17,7 @@ Design: `docs/superpowers/specs/2026-12-16-vault-app-design.md`. Plan: `docs/sup
 Requirements: JDK 17+ (Android Studio's bundled JBR works) and the Android SDK with platform 37.
 
 ```bash
-./gradlew testDebugUnitTest      # 67 unit tests: crypto (RFC test vectors), vault format, loans, parser, domains, CSV and Credential Exchange import, Track math, JSON and migration, reminders
+./gradlew testDebugUnitTest      # 69 unit tests: crypto (RFC test vectors), vault format, loans, parser, domains, CSV and Credential Exchange import, Track math, JSON and migration, reminders
 ./gradlew lintRelease            # Android lint; fails on errors such as calling an API newer than minSdk 28
 ./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew assembleRelease        # R8 full optimization + resource shrinking, about 2.3 MB

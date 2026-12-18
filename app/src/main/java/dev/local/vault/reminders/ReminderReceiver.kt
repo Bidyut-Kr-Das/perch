@@ -28,7 +28,8 @@ class ReminderReceiver : BroadcastReceiver() {
             }
             Reminders.ACTION_SETTLE -> {
                 val id = intent.getStringExtra("id") ?: return
-                repo.editTrack { TrackOps.settlePay(it, id, LocalDate.now()) }
+                val due = intent.getStringExtra("due")?.let(LocalDate::parse)
+                repo.editTrack { TrackOps.settlePay(it, id, LocalDate.now(), expectedDue = due) }
                 nm.cancel(id.hashCode())
             }
             Reminders.ACTION_RIDE -> {
@@ -41,7 +42,6 @@ class ReminderReceiver : BroadcastReceiver() {
             else -> {
                 // The tick, or boot / update / clock change. Re-arm first, so a failure below can never stop the next one.
                 Reminders.schedule(ctx)
-                repo.reloadTrack()
                 val today = LocalDate.now()
                 if (LocalTime.now().hour >= 9 && repo.meta.getString("lastReminderDay", null) != today.toString()) Reminders.runDaily(ctx, repo.track, today)
                 Reminders.postAsks(ctx, repo.track)

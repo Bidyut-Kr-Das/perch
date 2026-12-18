@@ -117,7 +117,7 @@ fun TrackScreen(sheet: (SheetKind) -> Unit, say: (String, Pair<String, () -> Uni
 
         @Composable
         fun Dated(c: Card) = when (c) {
-            is LoanCard -> LoanTile(TrackMath.loanOf(c, t.entries), today) { sheet(SheetKind.LoanLine(c.loan)) }
+            is LoanCard -> LoanTile(TrackMath.loanOf(c, t.entries), today) { sheet(SheetKind.LoanLine(TrackMath.loanOf(c, t.entries))) }
             is PayCard -> PayTile(c, today, open = { sheet(SheetKind.CardForm("pay", c.id)) }) {
                 undoable(if (c.repeats) "Paid ${c.name}. Next ${shortDate(TrackMath.nextPayDue(c.due))}" else "Paid ${c.name}") {
                     TrackOps.settlePay(it, c.id, LocalDate.now())

@@ -42,14 +42,19 @@ class TrackMathTest {
 
     @Test
     fun migrateKeepsLoanMath() {
-        val original = Loan("l1", "Axis Bank", LoanKind.CAR, 1_245_000, 5, YearMonth.of(2029, 3), setOf(dec), 9)
+        val created = LocalDate.of(2026, 10, 1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        // Paid Oct and Dec, Nov left unpaid (overdue), the rest still to come.
+        val original = Loan("l1", "Axis Bank", LoanKind.CAR, 1_245_000, 5, YearMonth.of(2029, 3), setOf(YearMonth.of(2026, 10), dec), created)
         val t = TrackMath.migrate(listOf(original))
         val card = t.cards.single() as LoanCard
         assertEquals(emptySet<YearMonth>(), card.loan.paid)
         val rebuilt = TrackMath.loanOf(card, t.entries)
+        assertEquals(original.paid, rebuilt.paid)
         assertEquals(LoanMath.emisLeft(original), LoanMath.emisLeft(rebuilt))
+        assertEquals(LoanMath.emisTotal(original), LoanMath.emisTotal(rebuilt))
+        assertEquals(YearMonth.of(2026, 11), LoanMath.nextDueMonth(rebuilt))
         assertEquals(LoanMath.nextDue(original, LocalDate.of(2026, 12, 19)), LoanMath.nextDue(rebuilt, LocalDate.of(2026, 12, 19)))
-        val entry = t.entries.single()
+        val entry = t.entries.single { it.settles == dec }
         assertEquals(dec, entry.settles)
         assertEquals(1_245_000L, entry.amountPaise)
         assertEquals(LocalDate.of(2026, 12, 5), entry.date)

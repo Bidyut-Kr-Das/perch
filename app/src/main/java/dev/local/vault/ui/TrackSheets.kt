@@ -65,7 +65,7 @@ private typealias Say = (String, Pair<String, () -> Unit>?) -> Unit
 fun paiseOf(text: String): Long? = text.trim().replace(",", "").toBigDecimalOrNull()
     ?.takeIf { it.signum() > 0 }?.movePointRight(2)?.toLong()
 
-private fun amountText(paise: Long) = if (paise % 100 == 0L) "${paise / 100}" else "%d.%02d".format(paise / 100, paise % 100)
+private fun amountText(paise: Long): String = if (paise < 0) "-" + amountText(-paise) else if (paise % 100 == 0L) "${paise / 100}" else "%d.%02d".format(paise / 100, paise % 100)
 
 private fun tfv(s: String) = TextFieldValue(s, TextRange(s.length))
 
@@ -86,13 +86,16 @@ private fun Title(text: String, sub: String? = null) {
 
 /** The big dot-matrix amount with the number keyboard. */
 @Composable
-private fun AmountField(value: TextFieldValue, onValue: (TextFieldValue) -> Unit, focus: FocusRequester? = null) {
+private fun AmountField(value: TextFieldValue, onValue: (TextFieldValue) -> Unit, focus: FocusRequester? = null, signed: Boolean = false) {
     val p = LocalP.current
     Row(verticalAlignment = Alignment.Bottom) {
         T("₹", Modifier.padding(bottom = 10.dp), size = 28.sp, color = p.muted)
         Spacer(Modifier.width(6.dp))
         BasicTextField(
-            value, { v -> if (v.text.length <= 9 && v.text.all { it.isDigit() || it == '.' }) onValue(v) },
+            value, { v ->
+                val ok = v.text.withIndex().all { (i, ch) -> ch.isDigit() || ch == '.' || (signed && ch == '-' && i == 0) }
+                if (v.text.length <= 9 && ok) onValue(v)
+            },
             Modifier.weight(1f).then(if (focus != null) Modifier.focusRequester(focus) else Modifier),
             singleLine = true,
             textStyle = TextStyle(fontFamily = Doto, fontSize = 64.sp, color = p.fg, letterSpacing = (-0.02).em),
@@ -205,6 +208,25 @@ fun BalanceActionSheet(c: BalanceCard, close: () -> Unit, say: Say) {
         else undoable(repo, say, "${formatRupees(a)} ride logged") { TrackOps.logRide(it, c.id, a, date) }
         close()
     }
+    // This month's rides and recharges, so a wrong tap (also one from the notification) can be removed.
+    val p = LocalP.current
+    val recent = repo.track.entries.filter { it.cardId == c.id && YearMonth.from(it.date) == YearMonth.now() }.sortedByDescending { it.date }.take(10)
+    if (recent.isNotEmpty()) {
+        Gap(16)
+        T("This month", size = 14.sp, color = p.muted)
+        Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+            recent.forEach { e ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    T("${if (e.kind == EntryKind.RIDE) "Ride" else "Recharge"}, ${shortDate(e.date)}", Modifier.weight(1f), lines = 1)
+                    T(formatRupees(e.amountPaise), weight = 600)
+                    Spacer(Modifier.width(10.dp))
+                    Chip("×", filled = false) {
+                        undoable(repo, say, "Deleted ${formatRupees(e.amountPaise)}") { TrackOps.deleteEntry(it, e.id) }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -307,7 +329,9 @@ fun CardFormSheet(kind: String, edit: Card?, close: () -> Unit, say: (String) ->
     var repeats by remember { mutableStateOf(pass?.repeats ?: pay?.repeats ?: (kind == "pass")) }
     var confirmDelete by remember { mutableStateOf(false) }
 
-    val paise = paiseOf(amount.text) ?: if (kind == "balance" && amount.text.trim().let { it == "0" || it.isEmpty() }) 0L else null
+    // A Balance card may sit at zero or below (rides logged before a recharge).
+    val paise = if (kind == "balance") amount.text.trim().let { if (it.isEmpty()) 0L else it.toBigDecimalOrNull()?.movePointRight(2)?.toLong() }
+    else paiseOf(amount.text)
     val ok = name.text.isNotBlank() && paise != null && (kind != "balance" || fares.isNotEmpty())
 
     Title(
@@ -318,7 +342,7 @@ fun CardFormSheet(kind: String, edit: Card?, close: () -> Unit, say: (String) ->
         Field(name, { name = it }, if (kind == "pay") "Who or what" else "Name")
         Gap(12)
         T(when (kind) { "balance" -> "Balance now"; "pass" -> "Costs"; else -> "Amount" }, size = 14.sp, color = p.muted)
-        AmountField(amount, { amount = it })
+        AmountField(amount, { amount = it }, signed = kind == "balance")
         Gap(12)
         when (kind) {
             "balance" -> {

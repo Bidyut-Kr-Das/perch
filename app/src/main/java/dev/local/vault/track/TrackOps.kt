@@ -39,9 +39,13 @@ object TrackOps {
         addEntry(t, entry(amount, date, EntryKind.SPEND, c, null, "Recharge"))
     }
 
-    /** A repeating card moves to the same day next month; a one-time card is done. */
-    fun settlePay(t: TrackData, cardId: String, today: LocalDate): TrackData {
+    /**
+     * A repeating card moves to the same day next month; a one-time card is done.
+     * [expectedDue] guards a stale notification button: if the card has moved on since, nothing happens.
+     */
+    fun settlePay(t: TrackData, cardId: String, today: LocalDate, expectedDue: LocalDate? = null): TrackData {
         val c = t.cards.firstOrNull { it.id == cardId } as? PayCard ?: return t
+        if (c.done || (expectedDue != null && c.due != expectedDue)) return t
         val next = if (c.repeats) c.copy(due = TrackMath.nextPayDue(c.due)) else c.copy(done = true)
         return upsertCard(addEntry(t, entry(c.amountPaise, today, EntryKind.SPEND, c, null, "Paid")), next)
     }

@@ -51,6 +51,16 @@ class TrackOpsTest {
     }
 
     @Test
+    fun staleSettleIsIgnored() {
+        // A notification for the 20 Dec due date, tapped after the card was already settled in the app.
+        val once = TrackOps.settlePay(t(pay(true)), "y", today, expectedDue = LocalDate.of(2026, 12, 20))
+        val twice = TrackOps.settlePay(once, "y", today, expectedDue = LocalDate.of(2026, 12, 20))
+        assertEquals(once, twice)
+        val oneOff = TrackOps.settlePay(t(pay(false)), "y", today)
+        assertEquals(oneOff, TrackOps.settlePay(oneOff, "y", today))
+    }
+
+    @Test
     fun deleteCardKeepsEntries() {
         val after = TrackOps.deleteCard(TrackOps.settlePay(t(pay(true)), "y", today), "y")
         assertEquals(emptyList<Any>(), after.cards)

@@ -1,9 +1,13 @@
 package dev.local.vault.ui
 
 /** Indian grouping: 1234567 paise -> "₹12,345.67", whole rupees drop the decimals. */
-fun formatRupees(paise: Long): String = "₹" + groupIndian(paise / 100) + (paise % 100).let { if (it == 0L) "" else ".%02d".format(it) }
+fun formatRupees(paise: Long): String {
+    if (paise < 0) return "-" + formatRupees(-paise)
+    return "₹" + groupIndian(paise / 100) + (paise % 100).let { if (it == 0L) "" else ".%02d".format(it) }
+}
 
 fun groupIndian(n: Long): String {
+    if (n < 0) return "-" + groupIndian(-n)
     val s = n.toString()
     if (s.length <= 3) return s
     val head = s.dropLast(3)

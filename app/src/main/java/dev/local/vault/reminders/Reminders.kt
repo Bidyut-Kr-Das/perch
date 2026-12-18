@@ -145,7 +145,10 @@ object Reminders {
                 ACTION_PAID -> Notification.Action.Builder(null, "Mark paid", broadcast(ctx, n.notifyId, ACTION_PAID) {
                     putExtra("id", n.cardId); putExtra("month", n.month.toString())
                 }).build()
-                ACTION_SETTLE -> Notification.Action.Builder(null, "Mark paid", broadcast(ctx, n.notifyId, ACTION_SETTLE) { putExtra("id", n.cardId) }).build()
+                ACTION_SETTLE -> Notification.Action.Builder(null, "Mark paid", broadcast(ctx, n.notifyId, ACTION_SETTLE) {
+                    putExtra("id", n.cardId)
+                    (t.cards.firstOrNull { it.id == n.cardId } as? PayCard)?.let { putExtra("due", it.due.toString()) }
+                }).build()
                 else -> Notification.Action.Builder(null, "Renew", openApp(ctx)).build()
             }
             nm.notify(n.notifyId, Notification.Builder(ctx, CHANNEL)

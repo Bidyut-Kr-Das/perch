@@ -45,7 +45,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.local.vault.data.BalanceCard
+import dev.local.vault.data.Card
 import dev.local.vault.data.Loan
+import dev.local.vault.data.LoanCard
+import dev.local.vault.data.PassCard
+import dev.local.vault.data.PayCard
+import dev.local.vault.data.TrackData
+import dev.local.vault.track.TrackMath
+import dev.local.vault.track.TrackOps
 import dev.local.vault.data.VaultData
 import dev.local.vault.loans.LoanMath
 import dev.local.vault.repo
@@ -78,11 +86,24 @@ fun Home(data: VaultData, open: (Int) -> Unit, sheet: (SheetKind) -> Unit, say: 
     val repo = ctx.repo
     val p = LocalP.current
     val today = LocalDate.now()
-    val loans = dev.local.vault.track.TrackMath.loans(repo.track)
-    val active = loans.filter { LoanMath.nextDueMonth(it) != null }.sortedBy { LoanMath.nextDue(it, today) }
-    val next = active.firstOrNull()
+    val t = repo.track
+    val loans = TrackMath.loans(t)
     val thisMonth = YearMonth.from(today)
-    val monthTotal = loans.filter { thisMonth >= LoanMath.firstMonth(it) && thisMonth <= it.endMonth }.sumOf { it.emiPaise }
+    val monthSpend = TrackMath.monthSpend(t.entries, thisMonth)
+    // The most urgent dated thing across loans, repeating passes and unpaid pays.
+    val hero = buildList {
+        t.cards.filterIsInstance<LoanCard>().forEach { c ->
+            val l = TrackMath.loanOf(c, t.entries)
+            LoanMath.nextDueMonth(l)?.let { add(LoanMath.dueDate(l, it) to (c as Card)) }
+        }
+        t.cards.filterIsInstance<PassCard>().filter { it.repeats }.forEach { add(it.validTill to it) }
+        t.cards.filterIsInstance<PayCard>().filter { !it.done }.forEach { add(it.due to it) }
+    }.minByOrNull { it.first }?.second
+    fun undoable(text: String, change: (TrackData) -> TrackData) {
+        val before = repo.track
+        repo.editTrack(change)
+        say(text, "Undo" to { repo.editTrack { before } })
+    }
 
     Column(
         Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(top = 10.dp, bottom = 110.dp),
@@ -94,37 +115,58 @@ fun Home(data: VaultData, open: (Int) -> Unit, sheet: (SheetKind) -> Unit, say: 
             T("Settings", Modifier.press({ open(3) }).padding(vertical = 6.dp), size = 15.sp, color = p.muted, weight = 500)
         }
 
-        if (next == null) {
-            Tile(Modifier.fillMaxWidth().height(200.dp), onClick = { sheet(SheetKind.LoanLine(null)) }) {
-                T("No loans yet", weight = 600)
+        when (val h = hero) {
+            null -> Tile(Modifier.fillMaxWidth().height(200.dp), onClick = { sheet(SheetKind.Add) }) {
+                T("Nothing due", weight = 600)
                 Spacer(Modifier.weight(1f))
-                T("Add one in a single line, like", size = 14.sp, color = p.muted)
-                Gap(4)
-                T("axis car 12450 on 5th till mar 2029", size = 17.sp, weight = 500)
+                T("Add a loan, your Metro card, a pass or someone to pay, and the next thing due shows here.", size = 14.sp, color = p.muted)
             }
-        } else {
-            NextEmiTile(next, today, onPaid = { m ->
-                val before = repo.track
-                repo.editTrack { dev.local.vault.track.TrackOps.markLoanPaid(it, next.id, m, today) }
-                say("${next.lender} marked paid", "Undo" to { repo.editTrack { before } })
-            }, onOpen = { open(2) })
+            is LoanCard -> {
+                val l = TrackMath.loanOf(h, t.entries)
+                val m = LoanMath.nextDueMonth(l)!!
+                val due = LoanMath.dueDate(l, m)
+                Hero(h.id to m, lenderKeys(l.lender), "${l.lender} ${kindWord(l)}", due, today, groupIndian(l.emiPaise / 100),
+                    "Due ${dayLabel(due)}. Swipe right when paid.",
+                    onSwipe = { undoable("${l.lender} marked paid") { TrackOps.markLoanPaid(it, h.id, m, LocalDate.now()) } }, onClick = { open(2) })
+            }
+            is PayCard -> Hero(h.id to h.due, listOf(h.name), "Pay ${h.name}", h.due, today, groupIndian(h.amountPaise / 100),
+                "Due ${dayLabel(h.due)}. Swipe right when paid.",
+                onSwipe = { undoable("Paid ${h.name}") { TrackOps.settlePay(it, h.id, LocalDate.now()) } }, onClick = { open(2) })
+            is PassCard -> Hero(h.id to h.validTill, listOf(h.name), h.name, h.validTill, today,
+                "${ChronoUnit.DAYS.between(today, h.validTill).coerceAtLeast(0)}",
+                "Valid till ${dayLabel(h.validTill)}. Tap when renewed.", onSwipe = null, onClick = { sheet(SheetKind.Renew(h.id)) })
+            else -> {}
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Tile(Modifier.weight(1f).height(168.dp), onClick = { open(2) }) {
-                T("This month", size = 14.sp, color = p.muted)
+                T("Spent this month", size = 14.sp, color = p.muted, lines = 1)
                 Spacer(Modifier.weight(1f))
-                Num(compactRupees(monthTotal), 46.sp)
-                Gap(6)
-                loans.count { thisMonth <= it.endMonth }.let { n -> T("across $n loan" + if (n == 1) "" else "s", size = 14.sp, color = p.muted) }
+                Num(compactRupees(monthSpend.sumOf { it.amountPaise }), 46.sp, fit = true)
+                Gap(4)
+                T(TrackMath.breakdown(t.entries, thisMonth, t.cards).firstOrNull()?.let { "most on ${it.first}" } ?: "nothing yet",
+                    size = 14.sp, color = p.muted, lines = 1)
             }
-            val last = loans.maxByOrNull { it.endMonth }
-            Tile(Modifier.weight(1f).height(168.dp), onClick = { open(2) }) {
-                T("Loans end", size = 14.sp, color = p.muted)
-                Spacer(Modifier.weight(1f))
-                Num(last?.endMonth?.year?.toString() ?: "--", 46.sp)
-                Gap(6)
-                T(last?.let { "${it.lender} is last" } ?: "nothing owed", size = 14.sp, color = p.muted, lines = 1)
+            val metro = t.cards.filterIsInstance<BalanceCard>().firstOrNull()
+            if (metro != null) {
+                val left = TrackMath.ridesLeft(metro, t.entries)
+                Tile(Modifier.weight(1f).height(168.dp), onClick = { open(2) }) {
+                    T(metro.name, size = 14.sp, color = p.muted, lines = 1)
+                    Spacer(Modifier.weight(1f))
+                    Num(compactRupees(TrackMath.balance(metro, t.entries)), 46.sp, fit = true)
+                    Gap(4)
+                    val low = left != null && left <= metro.lowRides
+                    T(left?.let { "about $it ride" + if (it == 1) "" else "s" } ?: "balance", size = 14.sp, color = if (low) p.red else p.muted, lines = 1)
+                }
+            } else {
+                val last = loans.maxByOrNull { it.endMonth }
+                Tile(Modifier.weight(1f).height(168.dp), onClick = { open(2) }) {
+                    T("Loans end", size = 14.sp, color = p.muted)
+                    Spacer(Modifier.weight(1f))
+                    Num(last?.endMonth?.year?.toString() ?: "--", 46.sp)
+                    Gap(4)
+                    T(last?.let { "${it.lender} is last" } ?: "nothing owed", size = 14.sp, color = p.muted, lines = 1)
+                }
             }
         }
 
@@ -146,35 +188,31 @@ fun Home(data: VaultData, open: (Int) -> Unit, sheet: (SheetKind) -> Unit, say: 
             }
         }
 
-        if (loans.isNotEmpty()) NotificationsTile()
+        if (t.cards.any { it.notify }) NotificationsTile()
         BackupTile(onClick = { open(3) })
     }
 }
 
+/** The big top tile: the next thing due. With [onSwipe] it swipes right to settle; otherwise a tap acts. */
 @Composable
-private fun NextEmiTile(loan: Loan, today: LocalDate, onPaid: (YearMonth) -> Unit, onOpen: () -> Unit) {
+private fun Hero(key: Any, keys: List<String>, title: String, due: LocalDate, today: LocalDate, big: String, line: String, onSwipe: (() -> Unit)?, onClick: () -> Unit) {
     val p = LocalP.current
-    val month = LoanMath.nextDueMonth(loan) ?: return
-    val due = LoanMath.dueDate(loan, month)
-    val days = ChronoUnit.DAYS.between(today, due)
-    val urgent = days <= 3
-    SwipeToConfirm(loan.id to month, onConfirm = { onPaid(month) }, Modifier.fillMaxWidth().height(236.dp)) { swipe ->
-        Tile(
-            Modifier.fillMaxSize().then(swipe),
-            onClick = onOpen,
-        ) {
+    val m = Modifier.fillMaxWidth().height(236.dp)
+    val body: @Composable (Modifier) -> Unit = { swipe ->
+        Tile(Modifier.fillMaxSize().then(swipe), onClick = onClick) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Logo(lenderKeys(loan.lender), loan.lender, 38.dp)
+                Logo(keys, title, 38.dp)
                 Spacer(Modifier.width(12.dp))
-                T("${loan.lender} ${kindWord(loan)}", Modifier.weight(1f), weight = 600, lines = 1)
-                if (urgent) Pulse(relDays(due, today))
+                T(title, Modifier.weight(1f), weight = 600, lines = 1)
+                if (ChronoUnit.DAYS.between(today, due) <= 3) Pulse(relDays(due, today))
             }
             Spacer(Modifier.weight(1f))
-            Num(groupIndian(loan.emiPaise / 100), 64.sp)
+            Num(big, 64.sp, fit = true)
             Gap(8)
-            T("Due ${dayLabel(due)}. Swipe right when paid.", size = 14.sp, color = p.muted)
+            T(line, size = 14.sp, color = p.muted)
         }
     }
+    if (onSwipe != null) SwipeToConfirm(key, onSwipe, m) { body(it) } else Box(m) { body(Modifier) }
 }
 
 @Composable

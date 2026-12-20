@@ -81,9 +81,8 @@ fun rupeesOnly(paise: Long) = groupIndian(paise / 100)
 fun isDone(c: Card, t: TrackData) = (c is PayCard && c.done) || (c is LoanCard && LoanMath.emisLeft(TrackMath.loanOf(c, t.entries)) == 0)
 
 /**
- * The bento: the month on top, passes as thin strips, everything else as squares two to a row.
- * An odd square out gets a Spent shortcut beside it, so the grid is always filled. Cards that come
- * or go animate into place.
+ * The bento: the month on top, passes as thin strips, everything else as squares two to a row,
+ * then a dashed Add slot. Cards that come or go animate into place.
  */
 @Composable
 fun TrackScreen(sheet: (SheetKind) -> Unit, say: (String, Pair<String, () -> Unit>?) -> Unit) {
@@ -128,11 +127,6 @@ fun TrackScreen(sheet: (SheetKind) -> Unit, say: (String, Pair<String, () -> Uni
             }
         }
         item("month", span = { GridItemSpan(2) }) { MonthTile(t, thisMonth, open = { sheet(SheetKind.Month(it)) }) }
-        if (t.cards.isEmpty()) item("empty", span = { GridItemSpan(2) }) {
-            Tile(Modifier.fillMaxWidth(), onClick = { sheet(SheetKind.Add) }) {
-                T("Add your Metro card, a pass, or someone to pay. Tap +", color = p.muted)
-            }
-        }
         items(passes.size, key = { passes[it].id }, span = { GridItemSpan(2) }) { i ->
             val c = passes[i]
             PassStrip(c, today, Modifier.animateItem(), open = { sheet(SheetKind.CardForm("pass", c.id)) }, renew = { sheet(SheetKind.Renew(c.id)) })
@@ -161,7 +155,7 @@ fun TrackScreen(sheet: (SheetKind) -> Unit, say: (String, Pair<String, () -> Uni
                 else -> {}
             }
         }
-        if (squares.size % 2 == 1) item("slot") {
+        item("slot") {
             AddSlot(Modifier.animateItem().aspectRatio(1f)) { sheet(SheetKind.Add) }
         }
     }
@@ -226,7 +220,7 @@ private fun MonthTile(t: TrackData, thisMonth: YearMonth, open: (YearMonth) -> U
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             T(when {
-                months -> "Last 6 months"
+                months -> "Average, last 6 months"
                 ym == thisMonth -> "Spent this month"
                 else -> "Spent in ${monthName(ym)} ${ym.year}"
             }, Modifier.weight(1f), size = 14.sp, color = p.muted, lines = 1)
@@ -298,8 +292,6 @@ private fun MonthTile(t: TrackData, thisMonth: YearMonth, open: (YearMonth) -> U
                     }
                 }
             }
-            Gap(8)
-            T("A month on average. Tap a bar to see its days.", size = 13.sp, color = p.muted)
         }
     }
 }
@@ -413,7 +405,7 @@ private fun PassStrip(c: PassCard, today: LocalDate, modifier: Modifier, open: (
     }
 }
 
-/** The empty half of the last row: a dashed outline that opens Add, so the grid never looks broken. */
+/** Always last in the grid: a dashed outline that opens Add. It fills an odd row's empty half, and stays when there are no cards. */
 @Composable
 private fun AddSlot(modifier: Modifier, open: () -> Unit) {
     val p = LocalP.current

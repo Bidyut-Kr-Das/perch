@@ -15,6 +15,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import dev.local.vault.data.LoanCard
 import dev.local.vault.loans.LoanMath
 import dev.local.vault.track.TrackMath
@@ -85,6 +87,23 @@ private fun undoable(repo: dev.local.vault.data.VaultRepo, say: Say, text: Strin
     val before = repo.track
     repo.editTrack(change)
     say(text, "Undo" to { repo.editTrack { before } })
+}
+
+/** A sheet title with an "i" beside it; the explanation shows only when asked for. */
+@Composable
+private fun InfoTitle(text: String, info: String) {
+    val p = LocalP.current
+    var open by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        T(text, size = 24.sp, weight = 700)
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.size(26.dp).clip(RoundedCornerShape(13.dp)).background(if (open) p.fg else p.raised).press({ open = !open })
+            .semantics { contentDescription = "About $text" }, contentAlignment = Alignment.Center) {
+            T("i", size = 14.sp, weight = 700, color = if (open) p.onFg else p.muted)
+        }
+    }
+    if (open) { Gap(8); T(info, size = 14.sp, color = p.muted) }
+    Gap(16)
 }
 
 @Composable
@@ -182,15 +201,14 @@ fun PaidSheet(say: Say) {
     val p = LocalP.current
     val t = repo.track
     val log = TrackMath.paidLog(t, LocalDate.now())
-    Title("Paid", "Swipe an entry left to undo it. When an entry clears, your monthly totals keep it.")
-    if (log.isEmpty()) T("Nothing paid yet. Swipe a loan or a payment right when you pay it.", color = p.muted)
+    InfoTitle("Paid", "Swipe an entry left to undo it. A payment stays here for a month; a loan's EMIs stay until a month after its last EMI. Your monthly totals keep them after they leave.")
+    if (log.isEmpty()) T("Nothing paid yet", color = p.muted)
     LazyColumn(Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(log, key = { it.id }) { e ->
             val card = t.cards.firstOrNull { it.id == e.cardId }
             val loan = card as? LoanCard
             val title = if (loan != null && e.settles != null) "${e.cardName} EMI · ${shortDate(LoanMath.dueDate(loan.loan, e.settles))}"
                 else "${e.cardName} · ${shortDate(e.date)}"
-            val clears = TrackMath.clearsOn(t, e)?.let { "Clears ${shortDate(it)}" } ?: "Clears a month after the last EMI"
             SwipeToConfirm(e.id, label = "Undo", dir = -1, modifier = Modifier.animateItem(), onConfirm = {
                 if (TrackOps.undoPaid(repo.track, e.id) == repo.track) say("Undo the newer ${e.cardName} payment first", null)
                 else {
@@ -203,10 +221,7 @@ fun PaidSheet(say: Say) {
                     verticalAlignment = Alignment.CenterVertically) {
                     Badge(if (loan != null) Kind.LOAN else Kind.PAY)
                     Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        T(title, size = 15.sp, weight = 600, lines = 1)
-                        T(clears, size = 13.sp, color = p.muted, lines = 1)
-                    }
+                    T(title, Modifier.weight(1f), size = 15.sp, weight = 600, lines = 1)
                     Spacer(Modifier.width(8.dp))
                     Num(compactRupees(e.amountPaise), 20.sp)
                 }

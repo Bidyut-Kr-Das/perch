@@ -448,13 +448,15 @@ fun SwipeToConfirm(key: Any, onConfirm: () -> Unit, modifier: Modifier = Modifie
     val scope = rememberCoroutineScope()
     val x = remember(key) { Animatable(0f) }
     var width by remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
+    // Green behind a confirm (pay), amber behind an undo.
+    val wash = if (dir > 0) Color(0xFF3DDC84) else Color(0xFFF5B544)
     // dir 1 swipes right to confirm, -1 swipes left. Everything below works in "forward" distance, x * dir.
     Box(modifier.clip(RoundedCornerShape(16.dp))
-        .drawBehind { val f = x.value * dir; if (f > 0f) drawRect(p.fg.copy(alpha = (f / (width * 0.15f)).coerceIn(0f, 1f))) }
+        .drawBehind { val f = x.value * dir; if (f > 0f) drawRect(wash.copy(alpha = (f / (width * 0.15f)).coerceIn(0f, 1f))) }
         .onSizeChanged { width = it.width.toFloat() }) {
         T(label, Modifier.align(if (dir > 0) Alignment.CenterStart else Alignment.CenterEnd).padding(horizontal = 22.dp)
             .graphicsLayer { alpha = (x.value * dir / (width * 0.4f)).coerceIn(0f, 1f) },
-            size = 20.sp, color = p.onFg, weight = 700)
+            size = 20.sp, color = Color.Black, weight = 700)
         content(
             Modifier.graphicsLayer { translationX = x.value }.pointerInput(key) {
                 val vt = androidx.compose.ui.input.pointer.util.VelocityTracker()

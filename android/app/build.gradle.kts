@@ -12,7 +12,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "dev.local.vault"
+        applicationId = "dev.local.perch"
         minSdk = 28
         targetSdk = 37
         versionCode = 1

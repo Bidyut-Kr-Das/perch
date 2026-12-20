@@ -171,7 +171,7 @@ fun SettingsScreen(sheet: (SheetKind) -> Unit, say: (String) -> Unit) {
             T("About", weight = 600)
             Gap(6)
             T(
-                "Vault ${ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName}. No internet permission: nothing leaves this phone except the encrypted backup you place in Drive. " +
+                "Perch ${ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName}. No internet permission: nothing leaves this phone except the encrypted backup you place in Drive. " +
                     "Passwords are encrypted with AES-256-GCM under a key that only your fingerprint, master password (Argon2id) or recovery code can open. " +
                     "Loans are encrypted with a hardware key that works without unlocking, so reminders keep working. " +
                     "Not protected: a rooted or infected phone while the vault is open.",

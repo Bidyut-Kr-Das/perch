@@ -163,7 +163,7 @@ fun Onboarding(onDone: () -> Unit) {
             Button("Skip", Modifier.fillMaxWidth(), quiet = true) { step = 3 }
         }
         3 -> Screen {
-            Title("Fill passwords everywhere", "Set Vault as the phone's autofill service. When you tap a login field in an app or website, your matching logins appear right below it.")
+            Title("Fill passwords everywhere", "Set Perch as the phone's autofill service. When you tap a login field in an app or website, your matching logins appear right below it.")
             Button("Set as autofill service", Modifier.fillMaxWidth()) { openAutofillSettings(act) }
             Gap(16)
             Tile {
@@ -175,7 +175,7 @@ fun Onboarding(onDone: () -> Unit) {
             Button("Continue", Modifier.fillMaxWidth(), quiet = true) { step = 4 }
         }
         4 -> Screen {
-            Title("Back up to Google Drive", "Pick a folder in Drive. Vault keeps an encrypted copy there, updated after every change. Only your master password or recovery code can open it.")
+            Title("Back up to Google Drive", "Pick a folder in Drive. Perch keeps an encrypted copy there, updated after every change. Only your master password or recovery code can open it.")
             val pick = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
                 if (uri != null) { saveBackupUri(act, uri); onDone() }
             }
@@ -225,7 +225,7 @@ fun Unlock() {
 
     fun bio() {
         val c = repo.bioUnlockCipher() ?: return
-        act.authenticate(c, "Unlock Vault", onOk = { ok -> bg.bg({ repo.unlockWithBio(ok) }) { if (!it) err = "Fingerprint unlock failed. Use your password." } },
+        act.authenticate(c, "Unlock Perch", onOk = { ok -> bg.bg({ repo.unlockWithBio(ok) }) { if (!it) err = "Fingerprint unlock failed. Use your password." } },
             onCancel = { runCatching { focus.requestFocus() } })
     }
     // Prompt each time the locked screen comes to the front (it may have locked while the screen was off).
@@ -244,8 +244,10 @@ fun Unlock() {
         return
     }
     Screen {
-        Gap(60)
-        Num("LOCKED", 56.sp)
+        Gap(48)
+        PerchMark(Modifier.align(Alignment.CenterHorizontally))
+        Gap(8)
+        T("Perch", Modifier.align(Alignment.CenterHorizontally), size = 34.sp, weight = 700)
         Gap(30)
         Field(pw, { pw = it; err = null }, "Master password", password = true, focus = focus, onDone = {})
         Gap(10)

@@ -5,7 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,3 +60,32 @@ fun Badge(k: Kind, modifier: Modifier = Modifier, size: Dp = 36.dp) = Box(
     modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(k.wash()),
     contentAlignment = Alignment.Center,
 ) { GlyphIcon(k.glyph, k.ink(), size = size * 0.6f) }
+
+private val perchBranch by lazy { PathParser().parsePathString("M66 52C52 50 42 51 30 56").toPath() }
+private val perchLeaf by lazy { PathParser().parsePathString("M42 51c-1-5 2-8 6-9-1 4-2 7-6 9z").toPath() }
+
+/** The Perch mark: two amber eyes that blink now and then, and a branch with a leaf. Drawn on the icon's 64-unit grid. */
+@Composable
+fun PerchMark(modifier: Modifier = Modifier, size: Dp = 96.dp) {
+    val blink by androidx.compose.animation.core.rememberInfiniteTransition(label = "blink").animateFloat(
+        1f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.keyframes {
+            durationMillis = 5000
+            1f at 4600; 0.12f at 4720; 1f at 4850
+        }), label = "eyes",
+    )
+    Canvas(modifier.size(size)) {
+        scale(this.size.width / 64f, pivot = Offset.Zero) {
+            val amber = Color(0xFFF5B544)
+            val dark = Color(0xFF0D0D0D)
+            for ((cx, px) in listOf(25f to 26f, 42f to 43f)) {
+                scale(1f, blink, pivot = Offset(cx, 27f)) {
+                    drawCircle(amber, 8.5f, Offset(cx, 27f))
+                    drawCircle(dark, 3.4f, Offset(px, 28f))
+                }
+            }
+            drawPath(perchBranch, Color(0xFFF2F2F2), style = Stroke(3f, cap = StrokeCap.Round))
+            drawPath(perchLeaf, Color(0xFFF2F2F2))
+        }
+    }
+}

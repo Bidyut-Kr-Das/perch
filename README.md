@@ -1,4 +1,11 @@
-# Vault
+# Perch
+
+Perch is a private Android app for the owner, family and friends. Its password section is called Vault.
+
+| Folder | What |
+|---|---|
+| `android/` | The Android app (Kotlin, Jetpack Compose). CI builds it, and only when `android/` changes. |
+| `backend/` | The Go server (standard library only), deployed to Vercel from this folder. |
 
 A private Android password manager and money tracker (EMIs, Metro card, passes, payments, monthly spending). It is fully offline: the app has no internet permission at all. It is meant to be sideloaded for the owner, family and friends.
 
@@ -15,12 +22,12 @@ Design: `docs/superpowers/specs/2026-12-16-vault-app-design.md`. Plan: `docs/sup
 
 ## Build
 
-Requirements: JDK 17+ (Android Studio's bundled JBR works) and the Android SDK with platform 37.
+Run these from `android/`. Requirements: JDK 17+ (Android Studio's bundled JBR works) and the Android SDK with platform 37.
 
 ```bash
 ./gradlew testDebugUnitTest      # 74 unit tests: crypto (RFC test vectors), vault format, loans, parser, domains, CSV and Credential Exchange import, Track math, JSON and migration, reminders
 ./gradlew lintRelease            # Android lint; fails on errors such as calling an API newer than minSdk 28
-./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleDebug          # android/app/build/outputs/apk/debug/app-debug.apk
 ./gradlew assembleRelease        # R8 full optimization + resource shrinking, about 2.3 MB
 ```
 
@@ -35,7 +42,7 @@ export VAULT_KEYSTORE=/path/to/release.jks
 export VAULT_KEYSTORE_PASSWORD=...
 export VAULT_KEY_ALIAS=...
 export VAULT_KEY_PASSWORD=...
-./gradlew assembleRelease        # app/build/outputs/apk/release/app-release.apk
+./gradlew assembleRelease        # android/app/build/outputs/apk/release/app-release.apk
 ```
 
 Create the key once:
@@ -44,7 +51,7 @@ Create the key once:
 keytool -genkeypair -keystore release.jks -alias vault -keyalg RSA -keysize 4096 -validity 10000
 ```
 
-Keep the key safe. Every update has to be signed with the same key, or Android refuses to install it over the old version. Increase `versionCode` in `app/build.gradle.kts` for each release.
+Keep the key safe. Every update has to be signed with the same key, or Android refuses to install it over the old version. Increase `versionCode` in `android/app/build.gradle.kts` for each release.
 
 ### CI (GitHub Actions)
 

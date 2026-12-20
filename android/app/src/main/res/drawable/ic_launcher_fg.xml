@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Perch: two amber owl eyes, and a branch with a leaf running low off the right edge. Drawn on the
+     64-unit mockup grid, scaled into the adaptive icon's 66dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="21" android:translateY="21" android:scaleX="1.03" android:scaleY="1.03">
+        <path android:fillColor="#F5B544"
+            android:pathData="M25,27m-8.5,0a8.5,8.5 0,1 1,17 0a8.5,8.5 0,1 1,-17 0M42,27m-8.5,0a8.5,8.5 0,1 1,17 0a8.5,8.5 0,1 1,-17 0" />
+        <path android:fillColor="#0D0D0D"
+            android:pathData="M26,28m-3.4,0a3.4,3.4 0,1 1,6.8 0a3.4,3.4 0,1 1,-6.8 0M43,28m-3.4,0a3.4,3.4 0,1 1,6.8 0a3.4,3.4 0,1 1,-6.8 0" />
+        <path android:strokeColor="#F2F2F2" android:strokeWidth="3" android:strokeLineCap="round"
+            android:pathData="M90,51.5C56,50 42,51 30,56" />
+        <path android:fillColor="#F2F2F2"
+            android:pathData="M42,51c-1,-5 2,-8 6,-9 -1,4 -2,7 -6,9z" />
+    </group>
+</vector>

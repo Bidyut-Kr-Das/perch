@@ -12,8 +12,8 @@ local.properties
 # Built apps
 *.apk
 *.aab
-app/release/
-app/debug/
+android/app/release/
+android/app/debug/
 
 # Signing keys and secrets: never commit these
 *.jks

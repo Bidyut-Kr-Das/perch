@@ -7,6 +7,17 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import dev.local.vault.data.LoanCard
+import dev.local.vault.loans.LoanMath
+import dev.local.vault.track.TrackMath
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -130,16 +141,76 @@ private fun DateChips(date: LocalDate, set: (LocalDate) -> Unit) {
 fun AddSheet(sheet: (SheetKind) -> Unit) {
     val p = LocalP.current
     Title("Add")
-    Row2 {
-        Tile(Modifier.weight(1f).heightIn(min = 120.dp), onClick = { sheet(SheetKind.Spent) }, color = p.fg) {
-            T("Spent", weight = 700, color = p.onFg)
-            Spacer(Modifier.weight(1f))
-            T("A one-off expense", size = 14.sp, color = p.onFg.copy(alpha = 0.7f))
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).press({ sheet(SheetKind.Spent) }).background(p.fg).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)).background(p.onFg.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
+            GlyphIcon(Glyph.RECEIPT, p.onFg)
         }
-        Tile(Modifier.weight(1f).heightIn(min = 120.dp), onClick = { sheet(SheetKind.NewCard) }, color = p.raised) {
-            T("New card", weight = 700)
-            Spacer(Modifier.weight(1f))
-            T("Loan, Metro, pass, pay", size = 14.sp, color = p.muted)
+        Spacer(Modifier.width(12.dp))
+        Column {
+            T("Spent", weight = 600, color = p.onFg)
+            T("A one-off expense", size = 13.sp, color = p.onFg.copy(alpha = 0.6f))
+        }
+    }
+    Gap(10)
+    val kinds = listOf(
+        Triple(Kind.METRO, "Metro card" to "Balance and fares", SheetKind.CardForm("balance", null)),
+        Triple(Kind.PASS, "Pass" to "Ends on a date", SheetKind.CardForm("pass", null)),
+        Triple(Kind.PAY, "Pay someone" to "By a date", SheetKind.CardForm("pay", null)),
+        Triple(Kind.LOAN, "Loan" to "Monthly EMI", SheetKind.LoanLine(null)),
+    )
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.raised)) {
+        kinds.forEachIndexed { i, (k, words, go) ->
+            if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(p.tile))
+            Row(Modifier.fillMaxWidth().press({ sheet(go) }).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Badge(k)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    T(words.first, weight = 600)
+                    T(words.second, size = 13.sp, color = p.muted)
+                }
+                T("›", size = 22.sp, color = p.muted)
+            }
+        }
+    }
+}
+
+/** Payments from the last month, and a running loan's EMIs. Swipe one left to undo it; nothing else here changes the money. */
+@Composable
+fun PaidSheet(say: Say) {
+    val repo = LocalContext.current.repo
+    val p = LocalP.current
+    val t = repo.track
+    val log = TrackMath.paidLog(t, LocalDate.now())
+    Title("Paid", "Swipe an entry left to undo it. When an entry clears, your monthly totals keep it.")
+    if (log.isEmpty()) T("Nothing paid yet. Swipe a loan or a payment right when you pay it.", color = p.muted)
+    LazyColumn(Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(log, key = { it.id }) { e ->
+            val card = t.cards.firstOrNull { it.id == e.cardId }
+            val loan = card as? LoanCard
+            val title = if (loan != null && e.settles != null) "${e.cardName} EMI · ${shortDate(LoanMath.dueDate(loan.loan, e.settles))}"
+                else "${e.cardName} · ${shortDate(e.date)}"
+            val clears = TrackMath.clearsOn(t, e)?.let { "Clears ${shortDate(it)}" } ?: "Clears a month after the last EMI"
+            SwipeToConfirm(e.id, label = "Undo", dir = -1, modifier = Modifier.animateItem(), onConfirm = {
+                if (TrackOps.undoPaid(repo.track, e.id) == repo.track) say("Undo the newer ${e.cardName} payment first", null)
+                else {
+                    repo.editTrack { TrackOps.undoPaid(it, e.id) }
+                    val back = loan?.let { TrackMath.loanOf(it, repo.track.entries) }
+                    say(if (back != null) "Undone. ${e.cardName} back to ${LoanMath.emisLeft(back)} of ${LoanMath.emisTotal(back)} left" else "Undone. ${e.cardName} is back", null)
+                }
+            }) { swipe ->
+                Row(Modifier.fillMaxWidth().then(swipe).clip(RoundedCornerShape(14.dp)).background(p.raised).padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Badge(if (loan != null) Kind.LOAN else Kind.PAY)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        T(title, size = 15.sp, weight = 600, lines = 1)
+                        T(clears, size = 13.sp, color = p.muted, lines = 1)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Num(compactRupees(e.amountPaise), 20.sp)
+                }
+            }
         }
     }
 }
@@ -205,6 +276,7 @@ fun BalanceActionSheet(c: BalanceCard, close: () -> Unit, say: Say) {
     Button(if (recharge) "Recharge" else "Log ride", Modifier.fillMaxWidth(), enabled = paise != null) {
         val a = paise!!
         if (recharge) undoable(repo, say, "Recharged ${formatRupees(a)}") { TrackOps.recharge(it, c.id, a, date) }
+        else if (TrackMath.balance(c, repo.track.entries) < a) { say("Not enough balance for ${formatRupees(a)}. Recharge first", null); return@Button }
         else undoable(repo, say, "${formatRupees(a)} ride logged") { TrackOps.logRide(it, c.id, a, date) }
         close()
     }
@@ -278,27 +350,6 @@ fun MonthSheet(ym: YearMonth, say: Say) {
             }
             Gap(10)
         }
-    }
-}
-
-@Composable
-fun NewCardSheet(sheet: (SheetKind) -> Unit) {
-    val p = LocalP.current
-    Title("What kind?")
-    @Composable
-    fun Kind(m: Modifier, name: String, sub: String, go: SheetKind) = Tile(m.heightIn(min = 104.dp), onClick = { sheet(go) }, color = p.raised) {
-        T(name, weight = 700)
-        Spacer(Modifier.weight(1f))
-        T(sub, size = 14.sp, color = p.muted)
-    }
-    Row2 {
-        Kind(Modifier.weight(1f), "Balance", "Metro card, wallet", SheetKind.CardForm("balance", null))
-        Kind(Modifier.weight(1f), "Pass", "Ends on a date", SheetKind.CardForm("pass", null))
-    }
-    Gap(8)
-    Row2 {
-        Kind(Modifier.weight(1f), "Pay", "Someone, by a date", SheetKind.CardForm("pay", null))
-        Kind(Modifier.weight(1f), "Loan", "Monthly EMI", SheetKind.LoanLine(null))
     }
 }
 

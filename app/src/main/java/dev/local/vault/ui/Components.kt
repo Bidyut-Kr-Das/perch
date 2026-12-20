@@ -97,24 +97,24 @@ fun <T> calm() = spring<T>(dampingRatio = 1f, stiffness = 400f)
 fun <T> flick() = spring<T>(dampingRatio = 0.8f, stiffness = 400f)
 
 /** Scales to 0.97 the instant a finger lands, springs back on release; tap and long-press callbacks. */
-fun Modifier.press(onClick: (() -> Unit)?, onLongClick: (() -> Unit)? = null): Modifier =
-    if (onClick == null && onLongClick == null) this else this.then(PressElement(onClick, onLongClick))
+fun Modifier.press(onClick: (() -> Unit)?, onLongClick: (() -> Unit)? = null, shrink: Boolean = true): Modifier =
+    if (onClick == null && onLongClick == null) this else this.then(PressElement(onClick, onLongClick, shrink))
 
 // A Modifier.Node, not composed {}: no per-tile composition, state or coroutine scope while a list scrolls.
-private data class PressElement(val onClick: (() -> Unit)?, val onLongClick: (() -> Unit)?) : ModifierNodeElement<PressNode>() {
-    override fun create() = PressNode(onClick, onLongClick)
+private data class PressElement(val onClick: (() -> Unit)?, val onLongClick: (() -> Unit)?, val shrink: Boolean = true) : ModifierNodeElement<PressNode>() {
+    override fun create() = PressNode(onClick, onLongClick, shrink)
     override fun update(node: PressNode) = node.update(onClick, onLongClick)
 }
 
-private class PressNode(var onClick: (() -> Unit)?, var onLongClick: (() -> Unit)?) :
+private class PressNode(var onClick: (() -> Unit)?, var onLongClick: (() -> Unit)?, val shrink: Boolean) :
     DelegatingNode(), LayoutModifierNode, PointerInputModifierNode, CompositionLocalConsumerModifierNode {
     private val scale = Animatable(1f)
     private val input = delegate(SuspendingPointerInputModifierNode {
         detectTapGestures(
             onPress = {
-                coroutineScope.launch { scale.animateTo(0.97f, spring(1f, 1500f)) }
+                if (shrink) coroutineScope.launch { scale.animateTo(0.97f, spring(1f, 1500f)) }
                 tryAwaitRelease()
-                coroutineScope.launch { scale.animateTo(1f, spring(0.7f, 600f)) }
+                if (shrink) coroutineScope.launch { scale.animateTo(1f, spring(0.7f, 600f)) }
             },
             onTap = { onClick?.invoke() },
             onLongPress = onLongClick?.let { { _ -> currentValueOf(LocalHapticFeedback).performHapticFeedback(HapticFeedbackType.LongPress); onLongClick?.invoke() } },
@@ -145,7 +145,7 @@ fun Tile(
     padding: Dp = 18.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) = Column(
-    modifier.press(onClick, onLongClick).clip(RoundedCornerShape(26.dp)).background(color).padding(padding),
+    modifier.press(onClick, onLongClick, shrink = false).clip(RoundedCornerShape(16.dp)).background(color).padding(padding),
     content = content,
 )
 
@@ -241,7 +241,7 @@ fun Sheet(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .graphicsLayer { translationY = y.value }
-                .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).background(p.tile)
+                .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(p.tile)
                 .pointerInput(Unit) {
                     var vel = 0f
                     detectVerticalDragGestures(
@@ -280,7 +280,7 @@ private val looks = java.util.concurrent.ConcurrentHashMap<Pair<List<String>, St
  * Resolved once off the main thread; after that a tile costs one map lookup.
  */
 @Composable
-fun Logo(keys: List<String>, title: String, size: Dp, modifier: Modifier = Modifier) {
+fun Logo(keys: List<String>, title: String, size: Dp, modifier: Modifier = Modifier, noLogo: (@Composable () -> Unit)? = null) {
     val ctx = LocalContext.current
     val id = keys to title
     val look = looks[id] ?: produceState<Look?>(null, id) {
@@ -297,7 +297,7 @@ fun Logo(keys: List<String>, title: String, size: Dp, modifier: Modifier = Modif
                 drawPath(look.path, look.color)
             }
         }
-        is LetterLook -> Box(modifier.size(size).clip(shape).background(look.color), contentAlignment = Alignment.Center) {
+        is LetterLook -> if (noLogo != null) noLogo() else Box(modifier.size(size).clip(shape).background(look.color), contentAlignment = Alignment.Center) {
             T(look.mark, size = (size.value * if (look.mark.length > 2) 0.26f else 0.4f).sp, color = Color.White, weight = 700)
         }
     }
@@ -442,15 +442,19 @@ fun BoxScope.Toast(text: String?, action: Pair<String, () -> Unit>? = null) {
  * so a short flick counts. Rubber-bands left and past 60%.
  */
 @Composable
-fun SwipeToConfirm(key: Any, onConfirm: () -> Unit, modifier: Modifier = Modifier, label: String = "Paid", content: @Composable (Modifier) -> Unit) {
+fun SwipeToConfirm(key: Any, onConfirm: () -> Unit, modifier: Modifier = Modifier, label: String = "Paid", dir: Int = 1, content: @Composable (Modifier) -> Unit) {
     val p = LocalP.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val x = remember(key) { Animatable(0f) }
     var width by remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
-    Box(modifier.clip(RoundedCornerShape(26.dp)).background(p.fg).onSizeChanged { width = it.width.toFloat() }) {
-        T(label, Modifier.align(Alignment.CenterStart).padding(start = 26.dp).graphicsLayer { alpha = (x.value / (width * 0.4f)).coerceIn(0f, 1f) },
-            size = 22.sp, color = p.onFg, weight = 700)
+    // dir 1 swipes right to confirm, -1 swipes left. Everything below works in "forward" distance, x * dir.
+    Box(modifier.clip(RoundedCornerShape(16.dp))
+        .drawBehind { val f = x.value * dir; if (f > 0f) drawRect(p.fg.copy(alpha = (f / (width * 0.15f)).coerceIn(0f, 1f))) }
+        .onSizeChanged { width = it.width.toFloat() }) {
+        T(label, Modifier.align(if (dir > 0) Alignment.CenterStart else Alignment.CenterEnd).padding(horizontal = 22.dp)
+            .graphicsLayer { alpha = (x.value * dir / (width * 0.4f)).coerceIn(0f, 1f) },
+            size = 20.sp, color = p.onFg, weight = 700)
         content(
             Modifier.graphicsLayer { translationX = x.value }.pointerInput(key) {
                 val vt = androidx.compose.ui.input.pointer.util.VelocityTracker()
@@ -459,19 +463,19 @@ fun SwipeToConfirm(key: Any, onConfirm: () -> Unit, modifier: Modifier = Modifie
                     onHorizontalDrag = { ch, d ->
                         ch.consume()
                         vt.addPosition(ch.uptimeMillis, ch.position)
-                        val nx = x.value + d
+                        val f = (x.value + d) * dir
                         val max = width * 0.6f
-                        val banded = when { nx < 0 -> nx * 0.3f; nx > max -> max + (nx - max) * 0.3f; else -> nx }
-                        scope.launch { x.snapTo(banded) }
+                        val banded = when { f < 0 -> f * 0.3f; f > max -> max + (f - max) * 0.3f; else -> f }
+                        scope.launch { x.snapTo(banded * dir) }
                     },
                     onDragEnd = {
                         val v = vt.calculateVelocity().x
                         scope.launch {
-                            if (x.value + v * 0.2f > width * 0.45f) {
-                                x.animateTo(width, calm(), initialVelocity = v)
+                            if ((x.value + v * 0.2f) * dir > width * 0.45f) {
+                                x.animateTo(width * dir, calm(), initialVelocity = v)
                                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                 onConfirm()
-                                x.snapTo(-width * 0.25f)
+                                x.snapTo(-width * 0.25f * dir)
                                 x.animateTo(0f, flick())
                             } else {
                                 x.animateTo(0f, flick(), initialVelocity = v)

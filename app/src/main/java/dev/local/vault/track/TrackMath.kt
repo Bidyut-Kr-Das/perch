@@ -6,6 +6,7 @@ import dev.local.vault.data.Entry
 import dev.local.vault.data.EntryKind
 import dev.local.vault.data.Loan
 import dev.local.vault.data.LoanCard
+import dev.local.vault.data.PayCard
 import dev.local.vault.data.TrackData
 import dev.local.vault.loans.LoanMath
 import java.time.LocalDate
@@ -22,11 +23,44 @@ object TrackMath {
     fun balance(c: BalanceCard, entries: List<Entry>): Long = c.openingPaise + entries.filter { it.cardId == c.id }
         .sumOf { if (it.kind == EntryKind.SPEND) it.amountPaise else -it.amountPaise }
 
-    /** Divides by the highest fare so the estimate errs low. */
+    /** The fare tapped most often (the earlier button on a tie), or the first fare button before any ride. */
+    fun usualFare(c: BalanceCard, entries: List<Entry>): Long? {
+        val fares = c.faresPaise.filter { it > 0 }.ifEmpty { return null }
+        val counts = entries.filter { it.cardId == c.id && it.kind == EntryKind.RIDE }.groupingBy { it.amountPaise }.eachCount()
+        return fares.maxBy { counts[it] ?: 0 }
+    }
+
     fun ridesLeft(c: BalanceCard, entries: List<Entry>): Int? {
-        val fare = c.faresPaise.maxOrNull()?.takeIf { it > 0 } ?: return null
+        val fare = usualFare(c, entries) ?: return null
         return (balance(c, entries) / fare).toInt().coerceAtLeast(0)
     }
+
+    /** Low means the balance cannot cover a round trip at the usual fare. */
+    fun isLow(c: BalanceCard, entries: List<Entry>): Boolean = ridesLeft(c, entries)?.let { it < c.lowRides } ?: false
+
+    /** A payment is a loan EMI or a settled pay card: what the Paid list shows and can undo. */
+    fun isPayment(t: TrackData, e: Entry): Boolean = e.kind == EntryKind.SPEND && when (t.cards.firstOrNull { it.id == e.cardId }) {
+        is LoanCard -> e.settles != null
+        is PayCard -> true
+        else -> false
+    }
+
+    /**
+     * When a payment leaves the Paid list: a month after it, or for a loan a month after its last EMI was due or paid,
+     * whichever is later, so a late or mistaken final swipe stays undoable. Null while the loan runs.
+     */
+    fun clearsOn(t: TrackData, e: Entry): LocalDate? = when (val c = t.cards.firstOrNull { it.id == e.cardId }) {
+        is LoanCard -> loanOf(c, t.entries).let { l ->
+            if (LoanMath.emisLeft(l) > 0) null
+            else maxOf(LoanMath.dueDate(l, l.endMonth), t.entries.filter { it.cardId == c.id && it.settles != null }.maxOf { it.date }).plusMonths(1)
+        }
+        else -> e.date.plusMonths(1)
+    }
+
+    /** Newest first (same day: the later one first). Leaving the list never changes spending totals: the entries stay in the log. */
+    fun paidLog(t: TrackData, today: LocalDate): List<Entry> = t.entries.asReversed()
+        .filter { isPayment(t, it) && clearsOn(t, it).let { d -> d == null || !today.isAfter(d) } }
+        .sortedByDescending { it.date }
 
     fun monthSpend(entries: List<Entry>, m: YearMonth): List<Entry> =
         entries.filter { it.kind == EntryKind.SPEND && YearMonth.from(it.date) == m }

@@ -86,4 +86,37 @@ class TrackOpsTest {
         assertEquals(46000L, TrackMath.balance(m, after.entries))
         assertEquals(50000L, TrackMath.monthSpend(after.entries, YearMonth.of(2026, 12)).sumOf { it.amountPaise })
     }
+
+    @Test
+    fun rideRefusedWhenBalanceShort() {
+        val metro = { open: Long -> dev.local.vault.data.BalanceCard("m", "Metro", 1, open, listOf(4000L, 6000L), java.time.LocalTime.of(21, 0), emptySet()) }
+        val short = t(metro(3999))
+        assertEquals(short, TrackOps.logRide(short, "m", 4000, today))
+        assertEquals(1, TrackOps.logRide(t(metro(4000)), "m", 4000, today).entries.size)
+    }
+
+    @Test
+    fun undoPaidLoanGoesBackOneMonth() {
+        val card = LoanCard(Loan("l1", "Axis Bank", LoanKind.CAR, 1_245_000, 5, YearMonth.of(2029, 3), emptySet(), 9))
+        val dec = YearMonth.of(2026, 12)
+        val twice = TrackOps.markLoanPaid(TrackOps.markLoanPaid(t(card), "l1", dec, today), "l1", dec.plusMonths(1), today)
+        val jan = twice.entries.single { it.settles == dec.plusMonths(1) }
+        val back = TrackOps.undoPaid(twice, jan.id)
+        assertEquals(setOf(dec), back.entries.mapNotNull { it.settles }.toSet())
+    }
+
+    @Test
+    fun undoPaidPayRestoresTheCard() {
+        val oneOff = TrackOps.settlePay(t(pay(false)), "y", today)
+        assertEquals(t(pay(false)), TrackOps.undoPaid(oneOff, oneOff.entries.single().id))
+
+        val monthly = TrackOps.settlePay(t(pay(true)), "y", today)
+        assertEquals(t(pay(true)), TrackOps.undoPaid(monthly, monthly.entries.single().id))
+
+        // Only the latest payment of a repeating card can be undone, or its due date would jump wrong.
+        val two = TrackOps.settlePay(monthly, "y", today)
+        assertEquals(two, TrackOps.undoPaid(two, monthly.entries.single().id))
+        // Two payments on the same day: the Paid list shows the newer one first, the one that can be undone.
+        assertEquals(two.entries.last().id, TrackMath.paidLog(two, today).first().id)
+    }
 }

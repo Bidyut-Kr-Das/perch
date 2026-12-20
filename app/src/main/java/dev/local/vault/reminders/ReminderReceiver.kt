@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import dev.local.vault.data.BalanceCard
 import dev.local.vault.repo
+import dev.local.vault.track.TrackMath
 import dev.local.vault.track.TrackOps
 import java.time.LocalDate
 import java.time.LocalTime
@@ -36,8 +37,10 @@ class ReminderReceiver : BroadcastReceiver() {
                 val id = intent.getStringExtra("id") ?: return
                 val amount = intent.getLongExtra("amount", 0)
                 if (amount <= 0) { nm.cancel(Reminders.askId(id)); return }
+                val card = repo.track.cards.firstOrNull { it.id == id } as? BalanceCard
+                val short = card != null && TrackMath.balance(card, repo.track.entries) < amount
                 repo.editTrack { TrackOps.logRide(it, id, amount, LocalDate.now()) }
-                (repo.track.cards.firstOrNull { it.id == id } as? BalanceCard)?.let { Reminders.confirmRide(ctx, it, amount, repo.track) }
+                card?.let { Reminders.confirmRide(ctx, it, amount, repo.track, short) }
             }
             else -> {
                 // The tick, or boot / update / clock change. Re-arm first, so a failure below can never stop the next one.

@@ -181,7 +181,7 @@ object Reminders {
             val b = Notification.Builder(ctx, ASK_CHANNEL)
                 .setSmallIcon(R.drawable.ic_notify)
                 .setContentTitle("${c.name} today?")
-                .setContentText(formatRupees(balance) + " left" + if (left != null && left <= c.lowRides) ". Low: about $left ride" + (if (left == 1) "" else "s") + " left" else "")
+                .setContentText(formatRupees(balance) + " left" + if (left != null && TrackMath.isLow(c, t.entries)) ". Low: about $left ride" + (if (left == 1) "" else "s") + " left" else "")
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setPublicVersion(public(ctx, ASK_CHANNEL, "A quick question"))
                 .setContentIntent(openApp(ctx))
@@ -198,9 +198,10 @@ object Reminders {
     }
 
     /** Replaces the ask with a short confirmation that clears itself. */
-    fun confirmRide(ctx: Context, c: BalanceCard, fare: Long, t: TrackData) {
+    fun confirmRide(ctx: Context, c: BalanceCard, fare: Long, t: TrackData, short: Boolean = false) {
         if (!allowed(ctx)) return
-        val text = "${formatRupees(fare)} logged, ${formatRupees(TrackMath.balance(c, t.entries))} left"
+        val left = formatRupees(TrackMath.balance(c, t.entries))
+        val text = if (short) "Not enough balance for ${formatRupees(fare)}: $left left. Recharge first" else "${formatRupees(fare)} logged, $left left"
         manager(ctx).notify(askId(c.id), Notification.Builder(ctx, ASK_CHANNEL)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle(c.name)

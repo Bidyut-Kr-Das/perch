@@ -5,9 +5,10 @@ A private Android password manager and money tracker (EMIs, Metro card, passes, 
 - **Passwords**: suggested right below the login field while you sign in to apps and websites, through Android autofill. New logins are offered for saving.
 - **Track**: one tab for everything money that repeats, plus a monthly spending total.
   - **Loan** cards are added by typing one line, like `axis car 12450 on 5th till mar 2029`. Vault reminds you 3 days before each EMI, and again on the due day if it isn't marked paid. "Mark paid" works straight from the notification.
-  - **Balance** cards (like the Metro card) keep a balance. Recharging counts as spending; a ride only uses the card's balance. A daily notification at the card's time asks "Metro today?" with your own fare buttons.
+  - **Balance** cards (like the Metro card) keep a balance. Recharging counts as spending; a ride only uses the card's balance. A daily notification at the card's time asks "Metro today?" with your own fare buttons. A ride never takes the card below zero.
   - **Pass** cards count down to a valid-till date; renewing asks for the new date. **Pay** cards remind you to pay someone by a date, once or monthly.
-  - **Spent** logs a one-off expense. Every money movement is one entry in a log, so balances and the month total always agree, and every action has Undo.
+  - **Spent** logs a one-off expense. Every money movement is one entry in a log, so balances and the month total always agree.
+  - Swipe a loan or a Pay card right to pay it. Payments land in **Paid** (top of Track), where a left swipe undoes one. Entries clear a month after paying, or a month after a loan's last EMI; the monthly totals keep them.
 - **Backup**: an encrypted file in your Google Drive, written through Android's file picker. The Drive app does the uploading, so Vault never talks to the network.
 
 Design: `docs/superpowers/specs/2026-12-16-vault-app-design.md`. Plan: `docs/superpowers/plans/2026-12-16-vault-app.md`.
@@ -17,7 +18,7 @@ Design: `docs/superpowers/specs/2026-12-16-vault-app-design.md`. Plan: `docs/sup
 Requirements: JDK 17+ (Android Studio's bundled JBR works) and the Android SDK with platform 37.
 
 ```bash
-./gradlew testDebugUnitTest      # 69 unit tests: crypto (RFC test vectors), vault format, loans, parser, domains, CSV and Credential Exchange import, Track math, JSON and migration, reminders
+./gradlew testDebugUnitTest      # 74 unit tests: crypto (RFC test vectors), vault format, loans, parser, domains, CSV and Credential Exchange import, Track math, JSON and migration, reminders
 ./gradlew lintRelease            # Android lint; fails on errors such as calling an API newer than minSdk 28
 ./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew assembleRelease        # R8 full optimization + resource shrinking, about 2.3 MB

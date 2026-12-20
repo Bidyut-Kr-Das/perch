@@ -1,0 +1,60 @@
+package dev.local.vault.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/** Line icons on a 24-unit grid, drawn with a round 1.8-unit stroke. */
+enum class Glyph(private val d: String) {
+    TRAIN("M8.5 3h7A3.5 3.5 0 0 1 19 6.5v7a3.5 3.5 0 0 1-3.5 3.5h-7A3.5 3.5 0 0 1 5 13.5v-7A3.5 3.5 0 0 1 8.5 3z M5 10h14 M9 20.5L7.5 22 M15 20.5l1.5 1.5 M8.5 17l-1 3.5 M15.5 17l1 3.5 M9 13.5h0.01 M15 13.5h0.01"),
+    TICKET("M3 8a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v2a2 2 0 0 0 0 4v2a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-2a2 2 0 0 0 0-4z M15 8v1 M15 11.5v1 M15 15v1"),
+    PAY("M12.2 8a3.2 3.2 0 1 1-6.4 0a3.2 3.2 0 1 1 6.4 0z M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6 M16 4h5v5 M21 4l-5.5 5.5"),
+    RECEIPT("M6 3h12v18l-3-2l-3 2l-3-2l-3 2z M9 8h6 M9 12h6 M9 16h3"),
+    BANK("M3 9.5L12 4l9 5.5 M5.5 10v8 M10 10v8 M14 10v8 M18.5 10v8 M3 20.5h18"),
+    HOME("M4 10.5L12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"),
+    LOCK("M6.5 10h11a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5v-5A2.5 2.5 0 0 1 6.5 10z M8 10V7.5a4 4 0 0 1 8 0V10 M12 15h0.01"),
+    PULSE("M3 12h4l2.5-6l5 12l2.5-6h4");
+
+    val path: Path by lazy { PathParser().parsePathString(d).toPath() }
+}
+
+@Composable
+fun GlyphIcon(g: Glyph, color: Color, modifier: Modifier = Modifier, size: Dp = 22.dp) = Canvas(modifier.size(size)) {
+    scale(this.size.width / 24f, pivot = Offset.Zero) {
+        drawPath(g.path, color, style = Stroke(1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+/** One colour per kind of card, so a glance tells Metro from a loan. */
+enum class Kind(val glyph: Glyph, private val base: Long, private val onDark: Long) {
+    METRO(Glyph.TRAIN, 0xFF3E7BEB, 0xFF7EAEFF),
+    PASS(Glyph.TICKET, 0xFF7C5CE0, 0xFFBBA6FF),
+    PAY(Glyph.PAY, 0xFFC8871A, 0xFFF7C76E),
+    LOAN(Glyph.BANK, 0xFFD04A6E, 0xFFF08CA6),
+    SPENT(Glyph.RECEIPT, 0xFF1E9E5A, 0xFF6BE6A3);
+
+    @Composable fun ink(): Color = Color(if (LocalP.current === Dark) onDark else base)
+    fun wash(): Color = Color(base).copy(alpha = 0.15f)
+}
+
+@Composable
+fun Badge(k: Kind, modifier: Modifier = Modifier, size: Dp = 36.dp) = Box(
+    modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(k.wash()),
+    contentAlignment = Alignment.Center,
+) { GlyphIcon(k.glyph, k.ink(), size = size * 0.6f) }

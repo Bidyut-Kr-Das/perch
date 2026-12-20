@@ -99,10 +99,10 @@ fun Home(data: VaultData, open: (Int) -> Unit, sheet: (SheetKind) -> Unit, say: 
         t.cards.filterIsInstance<PassCard>().filter { it.repeats }.forEach { add(it.validTill to it) }
         t.cards.filterIsInstance<PayCard>().filter { !it.done }.forEach { add(it.due to it) }
     }.minByOrNull { it.first }?.second
-    fun undoable(text: String, change: (TrackData) -> TrackData) {
-        val before = repo.track
+    // Payments are undone from the Paid list on Track, so the toast opens it instead of undoing.
+    fun paid(text: String, change: (TrackData) -> TrackData) {
         repo.editTrack(change)
-        say(text, "Undo" to { repo.editTrack { before } })
+        say(text, "View" to { open(2); sheet(SheetKind.Paid) })
     }
 
     Column(
@@ -127,11 +127,11 @@ fun Home(data: VaultData, open: (Int) -> Unit, sheet: (SheetKind) -> Unit, say: 
                 val due = LoanMath.dueDate(l, m)
                 Hero(h.id to m, lenderKeys(l.lender), "${l.lender} ${kindWord(l)}", due, today, groupIndian(l.emiPaise / 100),
                     "Due ${dayLabel(due)}. Swipe right when paid.",
-                    onSwipe = { undoable("${l.lender} marked paid") { TrackOps.markLoanPaid(it, h.id, m, LocalDate.now()) } }, onClick = { open(2) })
+                    onSwipe = { paid("${l.lender} EMI paid") { TrackOps.markLoanPaid(it, h.id, m, LocalDate.now()) } }, onClick = { open(2) })
             }
             is PayCard -> Hero(h.id to h.due, listOf(h.name), "Pay ${h.name}", h.due, today, groupIndian(h.amountPaise / 100),
                 "Due ${dayLabel(h.due)}. Swipe right when paid.",
-                onSwipe = { undoable("Paid ${h.name}") { TrackOps.settlePay(it, h.id, LocalDate.now()) } }, onClick = { open(2) })
+                onSwipe = { paid("Paid ${h.name}") { TrackOps.settlePay(it, h.id, LocalDate.now()) } }, onClick = { open(2) })
             is PassCard -> Hero(h.id to h.validTill, listOf(h.name), h.name, h.validTill, today,
                 "${ChronoUnit.DAYS.between(today, h.validTill).coerceAtLeast(0)}",
                 "Valid till ${dayLabel(h.validTill)}. Tap when renewed.", onSwipe = null, onClick = { sheet(SheetKind.Renew(h.id)) })
@@ -155,7 +155,7 @@ fun Home(data: VaultData, open: (Int) -> Unit, sheet: (SheetKind) -> Unit, say: 
                     Spacer(Modifier.weight(1f))
                     Num(compactRupees(TrackMath.balance(metro, t.entries)), 46.sp, fit = true)
                     Gap(4)
-                    val low = left != null && left <= metro.lowRides
+                    val low = TrackMath.isLow(metro, t.entries)
                     T(left?.let { "about $it ride" + if (it == 1) "" else "s" } ?: "balance", size = 14.sp, color = if (low) p.red else p.muted, lines = 1)
                 }
             } else {

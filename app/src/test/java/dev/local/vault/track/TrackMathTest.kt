@@ -35,9 +35,49 @@ class TrackMathTest {
     }
 
     @Test
-    fun ridesLeftUsesHighestFare() {
-        assertEquals(5, TrackMath.ridesLeft(metro(opening = 32000), emptyList()))
+    fun ridesLeftUsesUsualFare() {
+        // Nothing tapped yet: the first fare button.
+        assertEquals(8, TrackMath.ridesLeft(metro(opening = 32000), emptyList()))
+        // Most rides were at 60, so 340 left is about 5 rides.
+        val rides = listOf(e(6000, 1, EntryKind.RIDE, "m"), e(6000, 2, EntryKind.RIDE, "m"), e(4000, 3, EntryKind.RIDE, "m"))
+        assertEquals(5, TrackMath.ridesLeft(metro(opening = 50000), rides))
         assertNull(TrackMath.ridesLeft(metro(fares = emptyList(), opening = 32000), emptyList()))
+    }
+
+    @Test
+    fun lowMeansUnderTwoRides() {
+        assertEquals(true, TrackMath.isLow(metro(opening = 7900), emptyList()))
+        assertEquals(false, TrackMath.isLow(metro(opening = 8000), emptyList()))
+        assertEquals(false, TrackMath.isLow(metro(fares = emptyList()), emptyList()))
+    }
+
+    @Test
+    fun paidLogKeepsEntriesForTheirWindow() {
+        val created = LocalDate.of(2026, 10, 1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        // Three EMIs: Oct, Nov, Dec 2026, due on the 5th.
+        val loan = LoanCard(Loan("l", "Axis Bank", LoanKind.CAR, 800000, 5, dec, emptySet(), created))
+        val pay = dev.local.vault.data.PayCard("y", "Rahul", 1, 50000, LocalDate.of(2026, 12, 20), repeats = false, done = true)
+        val emi = { m: Int -> Entry("emi$m", 800000, LocalDate.of(2026, m, 4), EntryKind.SPEND, "l", "Axis Bank", YearMonth.of(2026, m), "EMI") }
+        val paidPay = { d: LocalDate -> Entry("pay$d", 50000, d, EntryKind.SPEND, "y", "Rahul", null, "Paid") }
+        val recharge = e(50000, 2, EntryKind.SPEND, "m", "Metro")
+        val today = LocalDate.of(2026, 12, 19)
+
+        // Loan still running: its EMIs stay however old. A payment stays a month. Recharges are not payments.
+        val running = dev.local.vault.data.TrackData(listOf(loan, pay, metro()), listOf(emi(10), emi(11), paidPay(LocalDate.of(2026, 11, 10)), paidPay(LocalDate.of(2026, 12, 1)), recharge))
+        assertEquals(listOf("pay2026-12-01", "emi11", "emi10"), TrackMath.paidLog(running, today).map { it.id })
+        assertNull(TrackMath.clearsOn(running, emi(10)))
+        assertEquals(LocalDate.of(2027, 1, 1), TrackMath.clearsOn(running, paidPay(LocalDate.of(2026, 12, 1))))
+
+        // Last EMI paid: every EMI clears a month after the last due date (5 Dec, so 5 Jan).
+        val done = running.copy(entries = running.entries + emi(12))
+        assertEquals(LocalDate.of(2027, 1, 5), TrackMath.clearsOn(done, emi(10)))
+        assertEquals(3, TrackMath.paidLog(done, LocalDate.of(2027, 1, 1)).count { it.cardId == "l" })
+        assertEquals(0, TrackMath.paidLog(done, LocalDate.of(2027, 1, 6)).count { it.cardId == "l" })
+
+        // The last EMI paid late (or swiped by mistake) on 1 Mar: it must stay undoable for a month from then.
+        val late = running.copy(entries = running.entries + emi(12).copy(date = LocalDate.of(2027, 3, 1)))
+        assertEquals(LocalDate.of(2027, 4, 1), TrackMath.clearsOn(late, emi(10)))
+        assertEquals(3, TrackMath.paidLog(late, LocalDate.of(2027, 3, 1)).count { it.cardId == "l" })
     }
 
     @Test

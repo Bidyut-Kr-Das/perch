@@ -5,6 +5,12 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -60,7 +66,7 @@ sealed interface SheetKind {
     data object Password : SheetKind
     data object Add : SheetKind
     data object Spent : SheetKind
-    data object NewCard : SheetKind
+    data object Paid : SheetKind
     data class BalanceAction(val id: String) : SheetKind
     data class Renew(val id: String) : SheetKind
     data class Month(val ym: java.time.YearMonth) : SheetKind
@@ -148,7 +154,7 @@ private fun Main(data: VaultData) {
             SheetKind.Password -> Sheet({ sheet = null }) { ChangePasswordSheet(close = { sheet = null }, say = say) }
             SheetKind.Add -> Sheet({ sheet = null }) { AddSheet(sheet = { sheet = it }) }
             SheetKind.Spent -> Sheet({ sheet = null }) { SpentSheet(close = { sheet = null }, say = sayWith) }
-            SheetKind.NewCard -> Sheet({ sheet = null }) { NewCardSheet(sheet = { sheet = it }) }
+            SheetKind.Paid -> Sheet({ sheet = null }) { PaidSheet(say = sayWith) }
             is SheetKind.BalanceAction -> (repo.track.cards.firstOrNull { it.id == s.id } as? BalanceCard)?.let { c ->
                 Sheet({ sheet = null }) { BalanceActionSheet(c, close = { sheet = null }, say = sayWith) }
             }
@@ -167,16 +173,22 @@ private fun Main(data: VaultData) {
 @Composable
 private fun NavPill(tab: Int, modifier: Modifier, onTab: (Int) -> Unit, onAdd: () -> Unit) {
     val p = LocalP.current
-    val items = listOf("Home", "Vault", "Track")
-    val w = 80.dp
-    val x by animateDpAsState(w * tab.coerceAtMost(2), flick(), label = "pill")
+    val items = listOf(Glyph.HOME to "Home", Glyph.LOCK to "Vault", Glyph.PULSE to "Track")
+    // Icons only; the open tab grows a pill with its name, and the name slides over when the tab changes.
     Row(modifier.navigationBarsPadding().padding(bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.clip(RoundedCornerShape(99.dp)).background(p.raised).padding(5.dp)) {
-            if (tab <= 2) Box(Modifier.offset(x = x).width(w).height(42.dp).clip(RoundedCornerShape(99.dp)).background(p.fg))
-            Row {
-                items.forEachIndexed { i, label ->
-                    Box(Modifier.width(w).height(42.dp).press({ onTab(i) }), contentAlignment = Alignment.Center) {
-                        T(label, size = 15.sp, weight = 600, color = if (i == tab) p.onFg else p.muted)
+        Row(Modifier.clip(RoundedCornerShape(99.dp)).background(p.raised).padding(5.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            items.forEachIndexed { i, (glyph, label) ->
+                val on = i == tab
+                val bg by androidx.compose.animation.animateColorAsState(if (on) p.fg else p.raised, calm(), label = "tabBg")
+                val ink by androidx.compose.animation.animateColorAsState(if (on) p.onFg else p.muted, calm(), label = "tabInk")
+                Row(Modifier.height(44.dp).clip(RoundedCornerShape(99.dp)).background(bg).press({ onTab(i) })
+                    .semantics(mergeDescendants = true) { contentDescription = label; role = androidx.compose.ui.semantics.Role.Tab; selected = on }
+                    .animateContentSize(flick()).padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    GlyphIcon(glyph, ink)
+                    if (on) {
+                        Spacer(Modifier.width(8.dp))
+                        T(label, size = 15.sp, weight = 600, color = ink, lines = 1)
                     }
                 }
             }

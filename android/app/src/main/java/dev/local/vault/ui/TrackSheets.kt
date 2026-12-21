@@ -72,7 +72,8 @@ import java.time.format.TextStyle as DateStyle
 import java.util.Locale
 import java.util.UUID
 
-private typealias Say = (String, Pair<String, () -> Unit>?) -> Unit
+/** Shows a toast, with an optional action such as Undo. */
+typealias Say = (String, Pair<String, () -> Unit>?) -> Unit
 
 /** "450" or "45.5" to paise; null for anything that is not a positive amount. */
 fun paiseOf(text: String): Long? = text.trim().replace(",", "").toBigDecimalOrNull()
@@ -89,6 +90,14 @@ private fun undoable(repo: dev.local.vault.data.VaultRepo, say: Say, text: Strin
     say(text, "Undo" to { repo.editTrack { before } })
 }
 
+/** The "i" that shows or hides an explanation. */
+@Composable
+fun InfoDot(open: Boolean, label: String, toggle: () -> Unit) {
+    val p = LocalP.current
+    Box(Modifier.press(toggle).size(26.dp).clip(RoundedCornerShape(13.dp)).background(if (open) p.fg else p.raised).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center) { T("i", size = 14.sp, weight = 700, color = if (open) p.onFg else p.muted) }
+}
+
 /** A sheet title with an "i" beside it; the explanation shows only when asked for. */
 @Composable
 private fun InfoTitle(text: String, info: String) {
@@ -97,10 +106,7 @@ private fun InfoTitle(text: String, info: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         T(text, size = 24.sp, weight = 700)
         Spacer(Modifier.width(10.dp))
-        Box(Modifier.size(26.dp).clip(RoundedCornerShape(13.dp)).background(if (open) p.fg else p.raised).press({ open = !open })
-            .semantics { contentDescription = "About $text" }, contentAlignment = Alignment.Center) {
-            T("i", size = 14.sp, weight = 700, color = if (open) p.onFg else p.muted)
-        }
+        InfoDot(open, "About $text") { open = !open }
     }
     if (open) { Gap(8); T(info, size = 14.sp, color = p.muted) }
     Gap(16)

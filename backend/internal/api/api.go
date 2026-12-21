@@ -26,6 +26,7 @@ func Routes(d Deps) http.Handler {
 	private.HandleFunc("GET /v1/library", d.listLibrary)
 	private.HandleFunc("POST /v1/library", d.addToLibrary)
 	private.HandleFunc("PATCH /v1/library/{id}", d.updateLibrary)
+	private.HandleFunc("POST /v1/library/{id}", d.updateLibrary) // for clients that cannot send PATCH
 	private.HandleFunc("DELETE /v1/library/{id}", d.deleteFromLibrary)
 
 	mux := http.NewServeMux()

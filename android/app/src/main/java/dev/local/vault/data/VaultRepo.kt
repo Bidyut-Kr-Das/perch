@@ -220,6 +220,17 @@ class VaultRepo(private val ctx: Context) {
         onChanged()
     }
 
+    /** This person's Library key, made on first use. Null while locked. */
+    @Synchronized
+    fun libraryKey(): String? {
+        val u = unlocked ?: return null
+        u.data.libraryKey?.let { return it }
+        val data = u.data.copy(libraryKey = dev.local.vault.library.LibraryRepo.newKey(), track = track)
+        persistVault(data)
+        state = VaultState.Unlocked(data)
+        return data.libraryKey
+    }
+
     // ---------- track (works while locked) ----------
 
     /**
@@ -280,7 +291,8 @@ class VaultRepo(private val ctx: Context) {
                 VaultFormat.unwrapWithRecovery(h, RecoveryCode.decode(recoveryPhrase, words)).also { h = VaultFormat.rewrapPassword(h, it, newPw) }
             else -> throw VaultFormatException("Nothing to unlock with")
         }
-        val (data, _) = VaultFormat.readBody(file, key)
+        // A backup from before the Library has no key: keep this phone's, or its books would be out of reach.
+        val data = VaultFormat.readBody(file, key).first.let { it.copy(libraryKey = it.libraryKey ?: unlocked?.data?.libraryKey) }
         disableBio()
         Files.writeAtomic(vaultFile, VaultFormat.write(h, key, data, System.currentTimeMillis()))
         Files.writeAtomic(trackFile, Keystore.sealLoans(Json.encodeTrack(data.track)))

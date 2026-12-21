@@ -1,5 +1,3 @@
-import com.android.build.api.artifact.SingleArtifact
-
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -17,6 +15,10 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
+        // The Library's server, https only. Empty until it is deployed: ./gradlew assembleRelease -PlibraryApi=https://...
+        buildConfigField("String", "LIBRARY_API", "\"${providers.gradleProperty("libraryApi").getOrElse("")}\"")
+        // Every phone has one of these two; the text reader would otherwise ship for emulators as well.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     // Release signing comes from the environment, so the keystore and its passwords never touch git.
@@ -40,6 +42,15 @@ android {
             }
             proguardFiles("proguard-rules.pro")
         }
+        // For trying things on a phone: as fast as a release, but the Library talks to the server on this PC
+        // (adb reverse tcp:8080 tcp:8080). Signed with the local debug key.
+        create("preview") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+        }
+        for (name in listOf("preview", "debug")) getByName(name) {
+            buildConfigField("String", "LIBRARY_API", "\"http://localhost:8080\"")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -47,10 +58,16 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     packaging {
         // Bouncy Castle ships large data files for algorithms this app never uses (only Argon2id is used).
         resources.excludes += setOf("META-INF/**", "**/*.kotlin_builtins", "DebugProbesKt.bin", "org/bouncycastle/**")
+    }
+    // Plain http is allowed only to this PC, and only in the two builds that talk to it.
+    for (name in listOf("preview", "debug")) sourceSets.getByName(name) {
+        manifest.srcFile("src/local/AndroidManifest.xml")
+        res.directories.add("src/local/res")
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
@@ -63,6 +80,13 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.activity.compose)
     implementation(libs.bouncycastle.prov)
+    // Scanning covers: the camera, and Google's on-device readers for text, barcodes and "where is the thing".
+    implementation(libs.camera.camera2)
+    implementation(libs.camera.view)
+    implementation(libs.camera.mlkit.vision)
+    implementation(libs.mlkit.text)
+    implementation(libs.mlkit.barcode)
+    implementation(libs.mlkit.objects)
     // Android's "import from another password manager" (Credential Exchange). Adds no permissions.
     implementation(libs.providerevents)
     implementation(libs.providerevents.play)
@@ -70,29 +94,4 @@ dependencies {
     testImplementation(libs.junit)
     // android.jar stubs org.json; the real one runs the JSON code in JVM unit tests.
     testImplementation(libs.org.json)
-}
-
-// The app must never be able to reach the network. Fail any build whose merged manifest asks for it,
-// so a library cannot add the permission silently.
-abstract class CheckNoInternet : DefaultTask() {
-    @get:InputFile
-    abstract val manifest: RegularFileProperty
-
-    @TaskAction
-    fun check() {
-        val text = manifest.get().asFile.readText()
-        if ("android.permission.INTERNET" in text) {
-            throw GradleException("INTERNET permission is forbidden, but the merged manifest contains it: ${manifest.get().asFile}")
-        }
-    }
-}
-
-androidComponents {
-    onVariants { variant ->
-        val name = variant.name.replaceFirstChar { it.uppercase() }
-        val check = tasks.register<CheckNoInternet>("check${name}NoInternet") {
-            manifest.set(variant.artifacts.get(SingleArtifact.MERGED_MANIFEST))
-        }
-        tasks.matching { it.name == "assemble$name" || it.name == "test${name}UnitTest" }.configureEach { dependsOn(check) }
-    }
 }

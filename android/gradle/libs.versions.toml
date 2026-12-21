@@ -8,6 +8,7 @@ bouncycastle = "1.79"
 junit = "4.13.2"
 orgJson = "20240303"
 providerevents = "1.0.0-beta01"
+camera = "1.7.0"
 
 [libraries]
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
@@ -17,6 +18,12 @@ androidx-activity-compose = { group = "androidx.activity", name = "activity-comp
 bouncycastle-prov = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle" }
 providerevents = { group = "androidx.credentials.providerevents", name = "providerevents", version.ref = "providerevents" }
 providerevents-play = { group = "androidx.credentials.providerevents", name = "providerevents-play-services", version.ref = "providerevents" }
+camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camera" }
+camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "camera" }
+camera-mlkit-vision = { group = "androidx.camera", name = "camera-mlkit-vision", version.ref = "camera" }
+mlkit-text = { group = "com.google.mlkit", name = "text-recognition", version = "16.0.1" }
+mlkit-barcode = { group = "com.google.mlkit", name = "barcode-scanning", version = "17.3.0" }
+mlkit-objects = { group = "com.google.mlkit", name = "object-detection", version = "17.0.2" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
 

@@ -45,4 +45,5 @@ data class Loan(
     val created: Long,
 )
 
-data class VaultData(val logins: List<Login>, val track: TrackData)
+/** [libraryKey] is this person's secret for the Library server. It lives here so that it is encrypted, and in the backup. */
+data class VaultData(val logins: List<Login>, val track: TrackData, val libraryKey: String? = null)

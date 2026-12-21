@@ -11,11 +11,13 @@ import android.os.Handler
 import android.os.Looper
 import dev.local.vault.backup.Backup
 import dev.local.vault.data.VaultRepo
+import dev.local.vault.library.LibraryRepo
 import dev.local.vault.reminders.Reminders
 
 /** Holds the one [VaultRepo] shared by the app, the autofill service and the reminder receiver, and auto-locks it. */
 class VaultApp : Application() {
     val repo by lazy { VaultRepo(this) }
+    val library by lazy { LibraryRepo(this) }
     private val main = Handler(Looper.getMainLooper())
     private val lockNow = Runnable { repo.lock() }
     private var started = 0
@@ -52,4 +54,5 @@ class VaultApp : Application() {
     }
 }
 
+val Context.library get() = (applicationContext as VaultApp).library
 val Context.repo get() = (applicationContext as VaultApp).repo

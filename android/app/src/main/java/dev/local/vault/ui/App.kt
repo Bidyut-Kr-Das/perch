@@ -67,6 +67,8 @@ sealed interface SheetKind {
     data object Add : SheetKind
     data object Spent : SheetKind
     data object Paid : SheetKind
+    data class BookPage(val bookId: Long) : SheetKind
+    data class Confirm(val scanId: String) : SheetKind
     data class BalanceAction(val id: String) : SheetKind
     data class Renew(val id: String) : SheetKind
     data class Month(val ym: java.time.YearMonth) : SheetKind
@@ -117,6 +119,7 @@ private fun Main(data: VaultData) {
     val repo = LocalContext.current.repo
     var tab by remember { mutableIntStateOf(0) }
     var sheet by remember { mutableStateOf<SheetKind?>(null) }
+    var scanning by remember { mutableStateOf(false) }
     var toast by remember { mutableStateOf<String?>(null) }
     var toastAction by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     val scope = rememberCoroutineScope()
@@ -134,11 +137,12 @@ private fun Main(data: VaultData) {
                 0 -> Home(data, open = { tab = it }, sheet = { sheet = it }, say = sayWith)
                 1 -> VaultScreen(data, sheet = { sheet = it })
                 2 -> TrackScreen(sheet = { sheet = it }, say = sayWith)
+                3 -> LibraryScreen(scan = { scanning = true }, sheet = { sheet = it })
                 else -> SettingsScreen(sheet = { sheet = it }, say = say)
             }
         }
         NavPill(tab, Modifier.align(Alignment.BottomCenter), onTab = { tab = it }, onAdd = {
-            sheet = if (tab == 1) SheetKind.LoginEdit(null) else SheetKind.Add
+            when (tab) { 1 -> sheet = SheetKind.LoginEdit(null); 3 -> scanning = true; else -> sheet = SheetKind.Add }
         })
         Toast(toast, toastAction?.let { (label, f) -> label to { f(); toast = null; toastAction = null } })
         when (val s = sheet) {
@@ -154,6 +158,8 @@ private fun Main(data: VaultData) {
             SheetKind.Password -> Sheet({ sheet = null }) { ChangePasswordSheet(close = { sheet = null }, say = say) }
             SheetKind.Add -> Sheet({ sheet = null }) { AddSheet(sheet = { sheet = it }) }
             SheetKind.Spent -> Sheet({ sheet = null }) { SpentSheet(close = { sheet = null }, say = sayWith) }
+            is SheetKind.BookPage -> Sheet({ sheet = null }) { BookSheet(s.bookId, close = { sheet = null }, say = sayWith) }
+            is SheetKind.Confirm -> Sheet({ sheet = null }) { ConfirmSheet(s.scanId, close = { sheet = null }, say = sayWith) }
             SheetKind.Paid -> Sheet({ sheet = null }) { PaidSheet(say = sayWith) }
             is SheetKind.BalanceAction -> (repo.track.cards.firstOrNull { it.id == s.id } as? BalanceCard)?.let { c ->
                 Sheet({ sheet = null }) { BalanceActionSheet(c, close = { sheet = null }, say = sayWith) }
@@ -167,13 +173,14 @@ private fun Main(data: VaultData) {
             }
             null -> {}
         }
+        if (scanning) ScanScreen(close = { scanning = false })
     }
 }
 
 @Composable
 private fun NavPill(tab: Int, modifier: Modifier, onTab: (Int) -> Unit, onAdd: () -> Unit) {
     val p = LocalP.current
-    val items = listOf(Glyph.HOME to "Home", Glyph.LOCK to "Vault", Glyph.PULSE to "Track")
+    val items = listOf(Glyph.HOME to "Home", Glyph.LOCK to "Vault", Glyph.PULSE to "Track", Glyph.BOOK to "Library")
     // Icons only; the open tab grows a pill with its name, and the name slides over when the tab changes.
     Row(modifier.navigationBarsPadding().padding(bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.clip(RoundedCornerShape(99.dp)).background(p.raised).padding(5.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {

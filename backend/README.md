@@ -32,7 +32,7 @@ JSON in and out. Everything except `/health` and `POST /v1/devices` needs `Autho
 | `POST /v1/identify` | `{barcode?, blocks:[{text, top, left, height}]}`. Answers `{stage, candidates, series?, seriesNumber?}`, each candidate with a `bookId`; stage -1 is nothing found. |
 | `GET /v1/library` | The caller's books, newest first. |
 | `POST /v1/library` | `{bookId, status?, series?, seriesNumber?}`. 201 when added, 200 when it was already there. |
-| `PATCH /v1/library/{id}` | Any of `status`, `currentPage`, `rating`, `startedOn`, `finishedOn`, `series`, `seriesNumber`. Rating 0 or an empty text clears it. |
+| `PATCH` or `POST /v1/library/{id}` | Any of `status`, `currentPage`, `rating`, `startedOn`, `finishedOn`, `series`, `seriesNumber`. Rating 0 or an empty text clears it. |
 | `DELETE /v1/library/{id}` | 204 |
 
 Statuses: `want`, `reading`, `read`, `on_hold`, `dropped`.

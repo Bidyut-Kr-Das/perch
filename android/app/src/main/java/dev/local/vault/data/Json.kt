@@ -13,6 +13,7 @@ object Json {
     fun encode(v: VaultData): ByteArray = JSONObject()
         .put("logins", JSONArray(v.logins.map(::login)))
         .put("track", track(v.track))
+        .apply { v.libraryKey?.let { put("libraryKey", it) } }
         .toString().toByteArray()
 
     /** Vaults written before Track have "loans" instead of "track": migrate them. */
@@ -20,7 +21,7 @@ object Json {
         val o = JSONObject(String(b))
         val track = o.optJSONObject("track")?.let(::track)
             ?: TrackMath.migrate(o.optJSONArray("loans")?.objects()?.map(::loan).orEmpty())
-        return VaultData(o.getJSONArray("logins").objects().map(::login), track)
+        return VaultData(o.getJSONArray("logins").objects().map(::login), track, o.optString("libraryKey").ifEmpty { null })
     }
 
     fun encodeTrack(t: TrackData): ByteArray = track(t).toString().toByteArray()

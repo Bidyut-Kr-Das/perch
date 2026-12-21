@@ -1,0 +1,252 @@
+package dev.local.vault.ui
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.local.vault.library
+import dev.local.vault.library.Book
+import dev.local.vault.library.Item
+import dev.local.vault.library.Scan
+import dev.local.vault.library.Status
+import dev.local.vault.net.Covers
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+/** Perch's one colour: the owl's eyes. */
+val Amber = Color(0xFFF5B544)
+
+private val coverLoads = Dispatchers.IO.limitedParallelism(4)
+
+/** A book's cover, 2 by 3. Until it is there, or when there is none, [photo] or a plain cover with the title stands in. */
+@Composable
+fun Cover(b: Book, width: Dp, modifier: Modifier = Modifier, photo: ImageBitmap? = null) {
+    val ctx = LocalContext.current
+    val px = with(LocalDensity.current) { width.roundToPx() }
+    var art by remember(b.coverUrl, px) { mutableStateOf(Covers.cached(b.coverUrl, px)?.asImageBitmap()) }
+    val shown = remember(b.coverUrl, px) { Animatable(if (art == null) 0f else 1f) }
+    LaunchedEffect(b.coverUrl, px) {
+        if (art == null && b.coverUrl.isNotEmpty()) {
+            art = withContext(coverLoads) { Covers.load(ctx, b.coverUrl, px) }?.asImageBitmap()
+            shown.animateTo(1f, tween(260))
+        }
+    }
+    Box(modifier.width(width).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp))) {
+        if (shown.value < 1f || art == null) {
+            if (photo != null) Image(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else PlainCover(b.title, width)
+        }
+        art?.let { Image(it, b.title, Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }, contentScale = ContentScale.Crop) }
+    }
+}
+
+private val cloth = listOf(0xFF1E3B5A, 0xFF3A4A3C, 0xFF6B3B1F, 0xFF7A1F2B, 0xFF4A3B66, 0xFF2F5A57, 0xFF5A4A1E, 0xFF3F4450)
+
+@Composable
+private fun PlainCover(title: String, width: Dp) {
+    val c = Color(cloth[Math.floorMod(title.lowercase().hashCode(), cloth.size)])
+    Row(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(c, c.copy(red = c.red * 0.55f, green = c.green * 0.55f, blue = c.blue * 0.55f))))) {
+        Box(Modifier.width(width * 0.05f).fillMaxHeight().background(Color.White.copy(alpha = 0.08f)))
+        T(title, Modifier.padding(width * 0.08f), size = (width.value * 0.125f).coerceIn(9f, 20f).sp, color = Color.White.copy(alpha = 0.9f), weight = 600, lines = 5)
+    }
+}
+
+fun authorsOf(b: Book) = b.authors.take(2).joinToString(", ")
+
+/** "Farseer 3". */
+fun seriesOf(series: String?, number: String?) = series?.let { if (number == null) it else "$it $number" }
+
+@Composable
+fun LibraryScreen(scan: () -> Unit, sheet: (SheetKind) -> Unit) {
+    val lib = LocalContext.current.library
+    val p = LocalP.current
+    val d = lib.data
+    var filter by rememberSaveable { mutableStateOf<Status?>(null) }
+    if (d.items.none { it.status == filter }) filter = null
+
+    // Fresh on every visit, and again while something still waits to be sent or looked up.
+    LaunchedEffect(Unit) {
+        lib.sync()
+        while (true) {
+            delay(20_000)
+            if (lib.data.run { deleted.isNotEmpty() || items.any { it.dirty } || scans.any { it.match == null } }) lib.sync()
+        }
+    }
+
+    if (d.items.isEmpty() && d.scans.isEmpty()) {
+        Column(Modifier.fillMaxSize().padding(bottom = 80.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            PerchMark()
+            Gap(14)
+            T("No books yet", size = 20.sp, weight = 600)
+            Gap(20)
+            Button("Scan a book", Modifier.width(200.dp), onClick = scan)
+        }
+        return
+    }
+
+    val reading = d.items.filter { it.status == Status.READING }
+    val grid = when (filter) { null -> d.items.filter { it.status != Status.READING }; else -> d.items.filter { it.status == filter } }
+    LazyVerticalGrid(
+        GridCells.Fixed(3),
+        Modifier.fillMaxSize().statusBarsPadding(),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 110.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item("head", span = { GridItemSpan(3) }) {
+            Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                T("Library", size = 30.sp, weight = 700)
+                Spacer(Modifier.width(10.dp))
+                Num("${d.items.size}", 22.sp, color = p.muted)
+                Spacer(Modifier.weight(1f))
+                if (!lib.online) T("Offline", Modifier.padding(end = 12.dp), size = 13.sp, color = p.muted)
+                Row(Modifier.press(scan).clip(RoundedCornerShape(10.dp)).background(p.raised).padding(horizontal = 14.dp).height(36.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GlyphIcon(Glyph.SCAN, p.fg, size = 18.dp)
+                    Spacer(Modifier.width(8.dp))
+                    T("Scan", size = 15.sp, weight = 600)
+                }
+            }
+        }
+        val used = Status.entries.filter { s -> d.items.any { it.status == s } }
+        if (used.size > 1) item("filters", span = { GridItemSpan(3) }) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Pick("All", filter == null) { filter = null }
+                used.forEach { s -> Pick(s.label, filter == s) { filter = if (filter == s) null else s } }
+            }
+        }
+        if (filter == null && d.scans.isNotEmpty()) item("scans", span = { GridItemSpan(3) }) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).animateItem(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                d.scans.sortedByDescending { it.match != null }.forEach { s -> Waiting(s) { sheet(SheetKind.Confirm(s.id)) } }
+            }
+        }
+        if (filter == null && reading.isNotEmpty()) item("reading", span = { GridItemSpan(3) }) {
+            Reading(reading, Modifier.animateItem()) { sheet(SheetKind.BookPage(it)) }
+        }
+        items(grid, key = { it.book.id }) { i ->
+            Column(Modifier.animateItem().press({ sheet(SheetKind.BookPage(i.book.id)) })) {
+                androidx.compose.foundation.layout.BoxWithConstraints { Cover(i.book, maxWidth) }
+                Gap(6)
+                T(i.book.title, size = 13.sp, weight = 600, lines = 1)
+                T(authorsOf(i.book), size = 12.sp, color = p.muted, lines = 1)
+            }
+        }
+    }
+}
+
+/** What you are reading now, one card each; swipe between them. */
+@Composable
+private fun Reading(items: List<Item>, modifier: Modifier, open: (Long) -> Unit) {
+    val p = LocalP.current
+    val pager = rememberPagerState { items.size }
+    Column(modifier) {
+        HorizontalPager(pager, pageSpacing = 8.dp, key = { items[it].book.id }) { n ->
+            val i = items[n]
+            Tile(Modifier.fillMaxWidth(), onClick = { open(i.book.id) }, padding = 14.dp) {
+                Row(Modifier.height(102.dp)) {
+                    Cover(i.book, 68.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        T(i.book.title, size = 17.sp, weight = 600, lines = 2)
+                        T(authorsOf(i.book), size = 13.sp, color = p.muted, lines = 1)
+                        Spacer(Modifier.weight(1f))
+                        if (i.book.pages > 0) {
+                            val part by animateFloatAsState((i.page ?: 0).toFloat() / i.book.pages, calm(), label = "progress")
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                Num("${(part * 100).toInt()}%", 20.sp)
+                                Spacer(Modifier.weight(1f))
+                                T("${i.page ?: 0} of ${i.book.pages}", size = 13.sp, color = p.muted)
+                            }
+                            Gap(6)
+                            Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)).background(p.raised)) {
+                                Box(Modifier.fillMaxWidth(part.coerceIn(0f, 1f)).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(Amber))
+                            }
+                        } else i.page?.let { T("Page $it", size = 13.sp, color = p.muted) }
+                    }
+                }
+            }
+        }
+        if (items.size > 1) Row(Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            items.indices.forEach { n -> Box(Modifier.size(5.dp).clip(RoundedCornerShape(3.dp)).background(if (n == pager.currentPage) p.fg else p.raised)) }
+        }
+    }
+}
+
+/** A scan from the queue: waiting for internet, ready to confirm, or not found. */
+@Composable
+private fun Waiting(s: Scan, open: () -> Unit) {
+    val p = LocalP.current
+    val m = s.match
+    Row(Modifier.press(open).clip(RoundedCornerShape(12.dp)).background(p.tile).padding(end = 14.dp).height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+        val b = m?.books?.firstOrNull()
+        if (b != null) Cover(b, 43.dp)
+        else Box(Modifier.width(43.dp).fillMaxHeight().background(p.raised), contentAlignment = Alignment.Center) {
+            GlyphIcon(if (m == null) Glyph.CLOCK else Glyph.SCAN, p.muted, size = 18.dp)
+        }
+        Spacer(Modifier.width(10.dp))
+        Column {
+            T(b?.title ?: s.guess(), Modifier.width(120.dp), size = 14.sp, weight = 600, lines = 1)
+            T(when { m == null -> "Waiting"; b == null -> "Not found"; else -> "Add?" }, size = 13.sp, color = if (b != null) Amber else p.muted)
+        }
+    }
+}
+
+/** The largest line on the cover is usually the title. */
+fun Scan.guess() = blocks.maxByOrNull { it.height }?.text ?: "Book"
+
+/** One of several choices; the chosen one is solid. */
+@Composable
+fun Pick(text: String, on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val p = LocalP.current
+    val bg by androidx.compose.animation.animateColorAsState(if (on) p.fg else p.raised, calm(), label = "pickBg")
+    val ink by androidx.compose.animation.animateColorAsState(if (on) p.onFg else p.muted, calm(), label = "pickInk")
+    Box(modifier.press(onClick).clip(RoundedCornerShape(10.dp)).background(bg).padding(horizontal = 13.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
+        T(text, size = 14.sp, weight = 600, color = ink, lines = 1)
+    }
+}

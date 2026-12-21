@@ -31,14 +31,20 @@ enum class Glyph(private val d: String) {
     BANK("M3 9.5L12 4l9 5.5 M5.5 10v8 M10 10v8 M14 10v8 M18.5 10v8 M3 20.5h18"),
     HOME("M4 10.5L12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"),
     LOCK("M6.5 10h11a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5v-5A2.5 2.5 0 0 1 6.5 10z M8 10V7.5a4 4 0 0 1 8 0V10 M12 15h0.01"),
-    PULSE("M3 12h4l2.5-6l5 12l2.5-6h4");
+    PULSE("M3 12h4l2.5-6l5 12l2.5-6h4"),
+    BOOK("M5 19.5V4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3"),
+    SCAN("M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8 M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8 M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16 M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"),
+    CLOCK("M20.5 12a8.5 8.5 0 1 1-17 0a8.5 8.5 0 1 1 17 0z M12 7.5V12l3 2"),
+    STAR("M12 3.5L14.6 8.9L20.5 9.7L16.2 13.8L17.3 19.7L12 16.9L6.7 19.7L7.8 13.8L3.5 9.7L9.4 8.9z"),
+    BOLT("M13 3L5.5 13.5H11L10 21L18.5 10.5H12.5z");
 
     val path: Path by lazy { PathParser().parsePathString(d).toPath() }
 }
 
 @Composable
-fun GlyphIcon(g: Glyph, color: Color, modifier: Modifier = Modifier, size: Dp = 22.dp) = Canvas(modifier.size(size)) {
+fun GlyphIcon(g: Glyph, color: Color, modifier: Modifier = Modifier, size: Dp = 22.dp, fill: Boolean = false) = Canvas(modifier.size(size)) {
     scale(this.size.width / 24f, pivot = Offset.Zero) {
+        if (fill) drawPath(g.path, color)
         drawPath(g.path, color, style = Stroke(1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }

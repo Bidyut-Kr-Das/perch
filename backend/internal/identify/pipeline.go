@@ -85,6 +85,11 @@ func (p *Pipeline) find(ctx context.Context, barcode string, g Guess) (int, []Ca
 		}
 		if len(found) == 0 {
 			found = search(Query{ISBN: isbn}, func(Candidate) bool { return true })
+			for i := range found {
+				if !slices.Contains(found[i].ISBNs, isbn) {
+					found[i].ISBNs = append(found[i].ISBNs, isbn)
+				}
+			}
 		}
 		if len(found) > 0 {
 			return 0, found, nil

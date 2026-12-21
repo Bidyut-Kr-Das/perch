@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"hash/crc32"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -120,5 +121,14 @@ func TestPipelineAsksAFailedSourceOnce(t *testing.T) {
 	}
 	if len(down.asked) != 1 || len(up.asked) != 4 {
 		t.Errorf("down asked %d times, up %d", len(down.asked), len(up.asked))
+	}
+}
+
+// Google Books can leave out the very number it was asked for; without it the next scan would search again.
+func TestPipelineKeepsTheScannedISBN(t *testing.T) {
+	p := Pipeline{Stored: fakeStored{}, Sources: []Source{&fakeSource{isbn: []Candidate{{Title: "Assassin's Quest"}}}}}
+	r, err := p.Identify(context.Background(), "9780553565690", nil)
+	if err != nil || len(r.Candidates) != 1 || !slices.Contains(r.Candidates[0].ISBNs, "9780553565690") {
+		t.Fatalf("%+v %v", r, err)
 	}
 }

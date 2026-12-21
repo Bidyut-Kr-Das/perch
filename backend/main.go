@@ -21,11 +21,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	var sources []identify.Source
+	// Open Library first: one entry per book, where Google lists every edition.
+	sources := []identify.Source{identify.OpenLibrary{}}
 	if cfg.GoogleBooksKey != "" { // without a key Google allows no searches at all
 		sources = append(sources, identify.GoogleBooks{Key: cfg.GoogleBooksKey})
 	}
-	sources = append(sources, identify.OpenLibrary{})
 	h := api.Routes(api.Deps{DB: db, Identify: &identify.Pipeline{Stored: store.Books{DB: db}, Sources: sources}})
 	log.Print("listening on :", cfg.Port)
 	log.Fatal(http.ListenAndServe(":"+cfg.Port, h))

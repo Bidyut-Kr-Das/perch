@@ -202,7 +202,7 @@ fun Field(
         keyboardActions = if (imeAction == ImeAction.Next) KeyboardActions.Default else KeyboardActions(onAny = { onDone() }),
         modifier = modifier.then(if (focus != null) Modifier.focusRequester(focus) else Modifier),
         decorationBox = { inner ->
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.raised).padding(horizontal = 18.dp, vertical = 15.dp)) {
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.raised).padding(horizontal = 18.dp, vertical = 15.dp)) {
                 if (value.text.isEmpty()) T(placeholder, size = 17.sp, color = p.muted)
                 inner()
             }

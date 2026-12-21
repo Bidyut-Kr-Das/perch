@@ -16,6 +16,7 @@ import dev.local.vault.net.Refused
 import dev.local.vault.repo
 import java.io.File
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -39,14 +40,23 @@ class LibraryRepo(private val ctx: Context) {
     var online by mutableStateOf(true)
         private set
 
+    /** The server no longer knows this Library's key. Nothing is sent or replaced until it does; the books here stay. */
+    var unknown by mutableStateOf(false)
+        private set
+
     init {
         ctx.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) = sync()
         })
     }
 
-    // The server holds the real list, so an unreadable file only costs a reload.
-    private fun read() = runCatching { Files.read(file)?.let { LibraryJson.decode(Keystore.openLoans(it)) } }.getOrNull() ?: LibraryData()
+    // The server holds the list, but changes and scans it has not seen are only in this file: set it aside, never overwrite it.
+    private fun read() = try {
+        Files.read(file)?.let { LibraryJson.decode(Keystore.openLoans(it)) }
+    } catch (e: Exception) {
+        file.renameTo(File(ctx.filesDir, "library.bin.bad"))
+        null
+    } ?: LibraryData()
 
     fun edit(f: (LibraryData) -> LibraryData) {
         change(f)
@@ -55,7 +65,8 @@ class LibraryRepo(private val ctx: Context) {
 
     private fun change(f: (LibraryData) -> LibraryData) {
         synchronized(this) { data = f(data) }
-        disk.execute { Files.writeAtomic(file, Keystore.sealLoans(LibraryJson.encode(data))) }
+        // A full disk must not crash the app; the next change saves everything again.
+        disk.execute { runCatching { Files.writeAtomic(file, Keystore.sealLoans(LibraryJson.encode(data))) } }
     }
 
     fun sync() {
@@ -80,47 +91,69 @@ class LibraryRepo(private val ctx: Context) {
         val api = api() ?: throw IOException("locked")
         withAccount(api) { api.identify(barcode, blocks) }
     } catch (e: Refused) {
-        throw IOException(e)
+        if (hopeless(e)) NOTHING else throw IOException(e)
     } catch (e: JSONException) {
         throw IOException(e)
     }
+
+    /** The request itself is wrong, so asking again will not help. */
+    private fun hopeless(e: Refused) = e.code in 400..499 && e.code != 401 && e.code != 429
 
     /** Null while locked: the key lives in the vault, which is also how it gets into the backup. */
     private fun api(): Api? {
         val key = ctx.repo.libraryKey() ?: return null
         val owner = MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).take(8).joinToString("") { "%02x".format(it) }
         // A restored backup can bring another key, and with it another Library.
-        if (data.owner != owner) change { if (it.owner.isEmpty()) it.copy(owner = owner) else LibraryData(owner = owner) }
+        if (data.owner != owner) {
+            // What was not sent yet belongs to the other Library: keep its file.
+            if (data.owner.isNotEmpty()) runCatching { Files.writeAtomic(File(ctx.filesDir, "library.${data.owner}.bin"), Keystore.sealLoans(LibraryJson.encode(data))) }
+            change { if (it.owner.isEmpty()) it.copy(owner = owner) else LibraryData(owner = owner) }
+        }
         return Api(BuildConfig.LIBRARY_API, key)
     }
 
-    /** An unknown key is registered on the spot, on first use and also if the server ever starts over. */
+    /** A new key is registered on first use. A key that had books there is not: the empty list it would get would wipe this one. */
     private fun <T> withAccount(api: Api, f: () -> T): T = try {
         f()
     } catch (e: Refused) {
         if (e.code != 401) throw e
+        unknown = data.items.any { it.id != null }
+        if (unknown) throw e
         api.register()
         f()
     }
 
     private fun exchange(api: Api) {
         withAccount(api) { api.library() }
-        for (id in data.deleted) {
+        unknown = false
+        // Each entry on its own: one the server chokes on must not hold up the others.
+        for (id in data.deleted) each {
+            if (id !in data.deleted) return@each // undone meanwhile
             try { api.delete(id) } catch (e: Refused) { if (e.code != 404) throw e }
             change { it.copy(deleted = it.deleted - id) }
         }
-        for (i in data.items.filter { it.dirty }) send(api, i)
+        for (i in data.items.filter { it.dirty }) each { send(api, i) }
         val server = api.library()
         change { it.merge(server) }
         // One at a time, oldest first. A scan stays until the reader confirms or removes it.
-        for (s in data.scans.filter { it.match == null }.sortedBy { it.at }) {
-            val m = api.identify(s.barcode, s.blocks)
+        for (s in data.scans.filter { it.match == null }.sortedBy { it.at }) each {
+            val m = try { api.identify(s.barcode, s.blocks) } catch (e: Refused) { if (hopeless(e)) NOTHING else throw e }
             change { d -> d.copy(scans = d.scans.map { if (it.id == s.id) it.copy(match = m) else it }) }
         }
     }
 
-    private fun send(api: Api, i: Item) {
-        val id = i.id ?: api.add(i.book.id, i.status)
+    private fun each(f: () -> Unit) {
+        try { f() } catch (e: Refused) { if (e.code == 401) throw e } catch (e: SocketTimeoutException) { }
+    }
+
+    private fun send(api: Api, local: Item) {
+        var i = local
+        val id = i.id ?: api.add(i.book.id, i.status).let { there ->
+            // It can be there already, say after a restore: do not blank out what only the server knew.
+            i = i.fill(there)
+            change { d -> d.update(i.book.id) { it.fill(there) } }
+            there.id!!
+        }
         try {
             api.update(id, i)
             change { it.sent(i, id) }
@@ -134,6 +167,8 @@ class LibraryRepo(private val ctx: Context) {
     }
 
     companion object {
+        private val NOTHING = Match(-1, emptyList(), null, null)
+
         fun newKey(): String = Base64.encodeToString(Kdf.random(32), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
     }
 }

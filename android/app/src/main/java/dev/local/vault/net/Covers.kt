@@ -21,15 +21,16 @@ object Covers {
     fun cached(url: String, width: Int): Bitmap? = memory.get("$width $url")
 
     /** Blocking. Null when there is no cover, or no connection and it was never seen before. */
-    fun load(ctx: Context, url: String, width: Int): Bitmap? {
-        cached(url, width)?.let { return it }
+    fun load(ctx: Context, url: String, width: Int): Bitmap? = cached(url, width) ?: runCatching { read(ctx, url, width) }.getOrNull()
+
+    private fun read(ctx: Context, url: String, width: Int): Bitmap? {
         val dir = File(ctx.cacheDir, "covers").apply { mkdirs() }
         val name = MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).take(16).joinToString("") { "%02x".format(it) }
         val file = File(dir, name)
         if (file.exists()) {
             file.setLastModified(System.currentTimeMillis())
         } else {
-            val bytes = runCatching { fetch(url) }.getOrNull() ?: return null
+            val bytes = fetch(url) ?: return null
             // Written under another name first: a half-written file must never be taken for a cover.
             val tmp = File.createTempFile("new", null, dir)
             tmp.writeBytes(bytes)
@@ -39,7 +40,7 @@ object Covers {
         val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.path, size)
         // Open Library answers a missing cover with a 1 pixel picture.
-        if (size.outWidth < 20) return null
+        if (size.outWidth < 20) { file.delete(); return null }
         val opts = BitmapFactory.Options().apply { inSampleSize = Integer.highestOneBit((size.outWidth / width.coerceAtLeast(1)).coerceAtLeast(1)) }
         return BitmapFactory.decodeFile(file.path, opts)?.also { memory.put("$width $url", it) }
     }

@@ -22,7 +22,9 @@ func quest() identify.Candidate {
 func TestSaveAndFindBooks(t *testing.T) {
 	ctx := context.Background()
 	db := testdb.Pool(t)
-	id, err := store.SaveBook(ctx, db, quest())
+	blurry := quest()
+	blurry.CoverURL = "https://books.google.com/blurry"
+	id, err := store.SaveBook(ctx, db, blurry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,18 +52,20 @@ func TestSaveAndFindBooks(t *testing.T) {
 	more := quest()
 	more.ISBNs = []string{"9780553565690", "9780006480112"}
 	more.Pages, more.Published = 757, "2015"
+	more.CoverURL = "https://is1-ssl.mzstatic.com/x/600x900bb.jpg"
 	if again, err := store.SaveBook(ctx, db, more); err != nil || again != id {
 		t.Fatalf("saved again: %d %v", again, err)
 	}
 	// The same book from a source that lists only other editions.
 	other := quest()
 	other.ISBNs = []string{"9780007562275"}
+	other.CoverURL = "https://books.google.com/blurry"
 	if again, err := store.SaveBook(ctx, db, other); err != nil || again != id {
 		t.Fatalf("other edition: %d %v", again, err)
 	}
 	got, err = store.FindByISBNs(ctx, db, []string{"9780007562275"})
 	check("merged", got, err)
-	if len(got[0].ISBNs) != 3 || got[0].Pages != 757 {
+	if len(got[0].ISBNs) != 3 || got[0].Pages != 757 || got[0].CoverURL != more.CoverURL {
 		t.Fatalf("merged: %+v", got[0])
 	}
 }

@@ -45,6 +45,13 @@ data class Item(
         dirty = true,
     )
 
+    /** Takes over what only the server knew, for a book that turned out to be there already. */
+    fun fill(there: Item) = copy(
+        page = page ?: there.page, rating = rating ?: there.rating, started = started ?: there.started,
+        finished = finished ?: there.finished.takeIf { status == Status.READ },
+        series = series ?: there.series, seriesNumber = seriesNumber ?: there.seriesNumber,
+    )
+
     /** Turning pages means reading, and the last page means read. */
     fun withPage(p: Int, today: LocalDate): Item {
         val page = (if (book.pages > 0) p.coerceAtMost(book.pages) else p).coerceAtLeast(0)
@@ -88,17 +95,15 @@ data class LibraryData(
         deleted = deleted + items.filter { it.book.id == bookId }.mapNotNull { it.id },
     )
 
-    /** Undo of [remove]. If the server already deleted it, it is sent again as new. */
-    fun restore(i: Item) = when {
-        items.any { it.book.id == i.book.id } -> this
-        i.id != null && i.id in deleted -> copy(items = listOf(i) + items, deleted = deleted - i.id)
-        else -> copy(items = listOf(i.copy(id = null, dirty = true)) + items)
-    }
+    /** Undo of [remove]. Always sent again, because the delete may be on its way to the server at this very moment. */
+    fun restore(i: Item) =
+        if (items.any { it.book.id == i.book.id }) this
+        else copy(items = listOf(i.copy(id = i.id?.takeIf { it in deleted }, dirty = true)) + items, deleted = deleted - setOfNotNull(i.id))
 
     /** [i] as it was sent has reached the server as [serverId]. Edits made meanwhile stay unsent. */
     fun sent(i: Item, serverId: Long) =
         if (items.none { it.book.id == i.book.id }) copy(deleted = deleted + serverId)
-        else update(i.book.id) { now -> now.copy(id = serverId, dirty = now.copy(id = i.id) != i) }
+        else update(i.book.id) { now -> now.copy(id = serverId, dirty = now.copy(id = i.id) != i) }.copy(deleted = deleted - serverId)
 
     /** The server's list wins, except over changes it has not seen yet. */
     fun merge(server: List<Item>): LibraryData {
@@ -125,6 +130,8 @@ object LibraryJson {
 
     /** The server's answer to GET /v1/library. */
     fun shelf(json: String): List<Item> = JSONArray(json).objects(::item)
+
+    fun shelfItem(json: String): Item = item(JSONObject(json))
 
     /** What POST /v1/library/{id} takes: everything personal, where an empty text or 0 clears the value. */
     fun personal(i: Item): JSONObject = JSONObject()

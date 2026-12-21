@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -160,6 +161,7 @@ private fun Advanced(i: Item, edit: ((Item) -> Item) -> Unit, remove: () -> Unit
 private fun Progress(page: Int, pages: Int, set: (Int) -> Unit) {
     val p = LocalP.current
     val haptic = LocalHapticFeedback.current
+    val save by rememberUpdatedState(set) // the gesture below outlives many edits of the book
     var drag by remember { mutableStateOf<Int?>(null) }
     var typing by remember { mutableStateOf(false) }
     val now = drag ?: page
@@ -191,8 +193,8 @@ private fun Progress(page: Int, pages: Int, set: (Int) -> Unit) {
                     fun at(x: Float) { drag = ((x / size.width).coerceIn(0f, 1f) * pages).roundToInt() }
                     at(down.position.x)
                     haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    horizontalDrag(down.id) { it.consume(); at(it.position.x) }
-                    drag?.let(set)
+                    // Not finished means the sheet took over to scroll, and then the page stays as it was.
+                    if (horizontalDrag(down.id) { it.consume(); at(it.position.x) }) drag?.let(save)
                     drag = null
                 }
             },

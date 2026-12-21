@@ -72,6 +72,9 @@ class LibraryTest {
         val undone = gone.restore(one)
         assertEquals(listOf<Long?>(10L), undone.items.map { it.id })
         assertTrue(undone.deleted.isEmpty())
+        // The delete may already be on its way, so it has to be sent again; if it is gone there, it is kept here.
+        assertTrue(undone.items.single().dirty)
+        assertEquals(1, undone.merge(emptyList()).items.size)
         // The server already deleted it: add it as new.
         val again = lib().restore(one).items.single()
         assertNull(again.id)
@@ -87,6 +90,15 @@ class LibraryTest {
         val new = lib().add(book(2), Status.READ, null, null, today).items.single()
         assertNull(new.finished) // finished on some earlier day
         assertTrue(new.dirty && new.id == null)
+    }
+
+    @Test
+    fun aBookTheServerAlreadyHadKeepsItsData() {
+        val there = Item(book(1), 10, Status.READ, 120, 5, today, today, "Farseer", "3")
+        val new = lib().add(book(1), Status.READING, null, null, today.plusDays(1)).items.single().fill(there)
+        assertEquals(listOf(120, 5, "Farseer", "3"), listOf(new.page, new.rating, new.series, new.seriesNumber))
+        assertEquals(today.plusDays(1), new.started) // chosen here just now
+        assertNull(new.finished)
     }
 
     @Test

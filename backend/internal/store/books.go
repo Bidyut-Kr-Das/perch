@@ -90,7 +90,8 @@ func SaveBook(ctx context.Context, db *pgxpool.Pool, c identify.Candidate) (int6
 				subtitle = coalesce(subtitle, nullif($2, '')), description = coalesce(description, nullif($3, '')),
 				published = coalesce(published, nullif($4, '')), pages = coalesce(pages, nullif($5, 0)),
 				genres = case when genres = '{}' then $6 else genres end, average_rating = coalesce(average_rating, nullif($7::float8, 0)),
-				cover_url = coalesce(cover_url, nullif($8, '')), isbns = array(select distinct unnest(isbns || $9::text[])),
+				-- Apple's covers are the only sharp ones, so they replace what another source gave.
+				cover_url = case when $8 like 'https://%.mzstatic.com/%' then $8 else coalesce(cover_url, nullif($8, '')) end, isbns = array(select distinct unnest(isbns || $9::text[])),
 				google_books_id = coalesce(google_books_id, nullif($10, '')), open_library_id = coalesce(open_library_id, nullif($11, '')),
 				updated_at = now() where id = $1`,
 				id, c.Subtitle, c.Description, c.Published, c.Pages, nonNil(c.Genres), c.Rating, c.CoverURL, nonNil(c.ISBNs), c.GoogleBooksID, c.OpenLibraryID)

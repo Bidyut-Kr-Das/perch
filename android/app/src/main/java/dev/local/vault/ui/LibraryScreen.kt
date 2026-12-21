@@ -47,6 +47,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -146,7 +150,7 @@ fun LibraryScreen(scan: () -> Unit, sheet: (SheetKind) -> Unit) {
                 Spacer(Modifier.width(10.dp))
                 Num("${d.items.size}", 22.sp, color = p.muted)
                 Spacer(Modifier.weight(1f))
-                if (!lib.online) T("Offline", Modifier.padding(end = 12.dp), size = 13.sp, color = p.muted)
+                if (!lib.online || lib.unknown) T(if (lib.unknown) "Not syncing" else "Offline", Modifier.padding(end = 12.dp), size = 13.sp, color = p.muted)
                 Row(Modifier.press(scan).clip(RoundedCornerShape(10.dp)).background(p.raised).padding(horizontal = 14.dp).height(36.dp), verticalAlignment = Alignment.CenterVertically) {
                     GlyphIcon(Glyph.SCAN, p.fg, size = 18.dp)
                     Spacer(Modifier.width(8.dp))
@@ -246,7 +250,7 @@ fun Pick(text: String, on: Boolean, modifier: Modifier = Modifier, pad: Dp = 13.
     val p = LocalP.current
     val bg by androidx.compose.animation.animateColorAsState(if (on) p.fg else p.raised, calm(), label = "pickBg")
     val ink by androidx.compose.animation.animateColorAsState(if (on) p.onFg else p.muted, calm(), label = "pickInk")
-    Box(modifier.press(onClick).clip(RoundedCornerShape(10.dp)).background(bg).padding(horizontal = pad, vertical = 9.dp), contentAlignment = Alignment.Center) {
+    Box(modifier.press(onClick).clip(RoundedCornerShape(10.dp)).background(bg).semantics { selected = on; role = Role.RadioButton }.padding(horizontal = pad, vertical = 12.dp), contentAlignment = Alignment.Center) {
         T(text, size = 14.sp, weight = 600, color = ink, lines = 1)
     }
 }

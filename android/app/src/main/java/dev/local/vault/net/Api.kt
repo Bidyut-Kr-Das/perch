@@ -22,9 +22,9 @@ class Api(private val base: String, private val key: String) {
     fun identify(barcode: String?, blocks: List<Block>): Match =
         LibraryJson.match(JSONObject(call("POST", "/v1/identify", JSONObject().put("barcode", barcode.orEmpty()).put("blocks", LibraryJson.blocks(blocks)))))
 
-    /** Returns the server's id. Adding a book that is already there is fine and returns the same id. */
-    fun add(bookId: Long, status: Status): Long =
-        JSONObject(call("POST", "/v1/library", JSONObject().put("bookId", bookId).put("status", status.wire))).getLong("id")
+    /** Returns the entry as the server has it now. A book that was already there comes back unchanged. */
+    fun add(bookId: Long, status: Status): Item =
+        LibraryJson.shelfItem(call("POST", "/v1/library", JSONObject().put("bookId", bookId).put("status", status.wire)))
 
     fun update(id: Long, i: Item) { call("POST", "/v1/library/$id", LibraryJson.personal(i)) }
 

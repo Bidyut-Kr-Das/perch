@@ -167,6 +167,8 @@ private fun BoxScope.Scanner(close: () -> Unit) {
         quietUntil[0] = SystemClock.uptimeMillis() + 900
     }
 
+    fun queue(s: Shot) = lib.edit { it.copy(scans = it.scans + Scan(UUID.randomUUID().toString(), s.barcode, s.blocks, System.currentTimeMillis())) }
+
     fun look(s: Shot) = scope.launch {
         val m = try {
             withContext(Dispatchers.IO) { lib.identify(s.barcode, s.blocks) }
@@ -175,7 +177,7 @@ private fun BoxScope.Scanner(close: () -> Unit) {
         if (m != null) {
             match = m
         } else {
-            lib.edit { it.copy(scans = it.scans + Scan(UUID.randomUUID().toString(), s.barcode, s.blocks, System.currentTimeMillis())) }
+            queue(s)
             say("Saved for later")
             again(s)
         }
@@ -219,7 +221,8 @@ private fun BoxScope.Scanner(close: () -> Unit) {
             target = frame
             // A book's barcode is certain, so it needs no holding still. Other barcodes are not 978 or 979.
             val code = r.getValue(codes)?.firstNotNullOfOrNull { c -> c.rawValue?.takeIf { it.startsWith("978") || it.startsWith("979") } }
-            if (code != null && code != doneBarcode[0]) {
+            if (code != null) {
+                if (code == doneBarcode[0]) return@MlKitAnalyzer // the back of the book just dealt with
                 val b = r.getValue(codes)?.firstOrNull { it.rawValue == code }?.boundingBox
                 capture(frame ?: b?.let { Frame(it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()) } ?: return@MlKitAnalyzer, code)
                 return@MlKitAnalyzer
@@ -230,6 +233,8 @@ private fun BoxScope.Scanner(close: () -> Unit) {
         controller.bindToLifecycle(ctx as LifecycleOwner)
         view.controller = controller
         onDispose {
+            // The screen turned off or Perch locked in the middle of a lookup: the scan waits in the Library instead.
+            shot?.takeIf { match == null }?.let(::queue)
             controller.clearImageAnalysisAnalyzer()
             controller.unbind()
             text.close(); codes.close(); things.close()
@@ -244,7 +249,7 @@ private fun BoxScope.Scanner(close: () -> Unit) {
     Finder(if (s == null) target else null, hold, dim = s != null)
 
     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        Round("Close", "×", onClick = close)
+        Round("Close", "×") { shot = null; close() }
         Round("Light", null, on = torch) { torch = !torch }
     }
     Pill(pill, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 18.dp))

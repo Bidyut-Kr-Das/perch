@@ -21,7 +21,7 @@ create table books (
     subtitle        text,
     description     text,
     pages           int,
-    published       date,
+    published       text, -- YYYY, YYYY-MM or YYYY-MM-DD: as precise as the source
     genres          text[] not null default '{}',
     cover_url       text,
     isbns           text[] not null default '{}',
@@ -32,7 +32,7 @@ create table books (
     updated_at      timestamptz not null default now()
 );
 create index books_isbns on books using gin (isbns);
-create index books_title on books (lower(title));
+create index books_title on books (lower(replace(title, '’', '''')));
 
 create table authors (
     id   bigserial primary key,

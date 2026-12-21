@@ -5,8 +5,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"perch/backend/internal/config"
@@ -15,6 +17,7 @@ import (
 
 func Pool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
+	t.Parallel() // every test has its own schema, and most of the time is network
 	url := config.Load().DatabaseURL
 	if url == "" {
 		t.Skip("DATABASE_URL is not set")
@@ -28,13 +31,27 @@ func Pool(t *testing.T) *pgxpool.Pool {
 	if err != nil {
 		t.Fatal("DATABASE_URL does not parse") // not the error itself: it can quote the URL
 	}
-	cfg.ConnConfig.RuntimeParams["search_path"] = schema // the test schema only: public is out of reach
+	cfg.MaxConns = 4
+	// A connect-time search_path is silently ignored by some hosts, so set it on every connection and check it.
+	// Without this check the tests would write to the real tables.
+	cfg.AfterConnect = func(ctx context.Context, c *pgx.Conn) error {
+		if _, err := c.Exec(ctx, "create schema if not exists "+schema); err != nil {
+			return err
+		}
+		if _, err := c.Exec(ctx, "set search_path to "+schema); err != nil {
+			return err
+		}
+		var got string
+		if err := c.QueryRow(ctx, "select array_to_string(current_schemas(false), ',')").Scan(&got); err != nil {
+			return err
+		}
+		if got != schema {
+			return fmt.Errorf("not isolated: connection uses schema %q, want %q", got, schema)
+		}
+		return nil
+	}
 	db, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(ctx, "create schema "+schema); err != nil {
-		db.Close()
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {

@@ -1,0 +1,38 @@
+# Perch backend
+
+One Go server (standard library plus the pgx Postgres driver) for the Library. It never sees anything from Vault.
+
+## Run it
+
+Copy `.env.example` to `.env` and fill it in, then, from this folder:
+
+```bash
+go run ./cmd/migrate   # create or update the tables (uses DATABASE_URL)
+go run .               # http://localhost:8080/health
+go test ./...          # database tests run in their own throwaway schema and skip without DATABASE_URL
+```
+
+Database changes are numbered SQL files in `internal/store/migrations`. Add a new one; never edit one that has been applied.
+
+## Deploy to Vercel
+
+1. New project from this repository, Root Directory `backend`, Framework Preset Go.
+2. Add the variables from `.env.example` under Settings > Environment Variables.
+3. Run `go run ./cmd/migrate` once from this folder, and again whenever a migration is added.
+4. Deploy, then open `/health`.
+
+## API
+
+JSON in and out. Everything except `/health` and `POST /v1/devices` needs `Authorization: Bearer <device secret>`.
+
+| Route | What |
+|---|---|
+| `GET /health` | `{"ok":true}` |
+| `POST /v1/devices` | `{secret}`, 32 random bytes in base64url. Registers the phone; repeating it is safe. |
+| `POST /v1/identify` | `{barcode?, blocks:[{text, top, left, height}]}`. Answers `{stage, candidates}`; stage -1 is nothing found. Saves nothing. |
+| `GET /v1/library` | The caller's books, newest first. |
+| `POST /v1/library` | `{bookId}` or `{candidate}`, and `status`. 201 when added, 200 when it was already there. |
+| `PATCH /v1/library/{id}` | Any of `status`, `currentPage`, `rating`, `startedOn`, `finishedOn`. Rating 0 or an empty date clears it. |
+| `DELETE /v1/library/{id}` | 204 |
+
+Statuses: `want`, `reading`, `read`, `on_hold`, `dropped`.

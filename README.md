@@ -5,7 +5,7 @@ Perch is a private Android app for the owner, family and friends. Its password s
 | Folder | What |
 |---|---|
 | `android/` | The Android app (Kotlin, Jetpack Compose). CI builds it, and only when `android/` changes. |
-| `backend/` | The Go server (standard library only), deployed to Vercel from this folder. |
+| `backend/` | The Go server for the Library, deployed to Vercel from this folder. See [backend/README.md](backend/README.md). |
 
 A private Android password manager and money tracker (EMIs, Metro card, passes, payments, monthly spending). It is fully offline: the app has no internet permission at all. It is meant to be sideloaded for the owner, family and friends.
 

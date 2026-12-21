@@ -23,7 +23,10 @@ type Deps struct {
 func Routes(d Deps) http.Handler {
 	private := http.NewServeMux()
 	private.HandleFunc("POST /v1/identify", d.identify)
-	private.HandleFunc("GET /v1/library", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, http.StatusOK, []any{}) })
+	private.HandleFunc("GET /v1/library", d.listLibrary)
+	private.HandleFunc("POST /v1/library", d.addToLibrary)
+	private.HandleFunc("PATCH /v1/library/{id}", d.updateLibrary)
+	private.HandleFunc("DELETE /v1/library/{id}", d.deleteFromLibrary)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, http.StatusOK, map[string]bool{"ok": true}) })

@@ -29,10 +29,10 @@ JSON in and out. Everything except `/health` and `POST /v1/devices` needs `Autho
 |---|---|
 | `GET /health` | `{"ok":true}` |
 | `POST /v1/devices` | `{secret}`, 32 random bytes in base64url. Registers the phone; repeating it is safe. |
-| `POST /v1/identify` | `{barcode?, blocks:[{text, top, left, height}]}`. Answers `{stage, candidates}`; stage -1 is nothing found. Saves nothing. |
+| `POST /v1/identify` | `{barcode?, blocks:[{text, top, left, height}]}`. Answers `{stage, candidates, series?, seriesNumber?}`, each candidate with a `bookId`; stage -1 is nothing found. |
 | `GET /v1/library` | The caller's books, newest first. |
-| `POST /v1/library` | `{bookId}` or `{candidate}`, and `status`. 201 when added, 200 when it was already there. |
-| `PATCH /v1/library/{id}` | Any of `status`, `currentPage`, `rating`, `startedOn`, `finishedOn`. Rating 0 or an empty date clears it. |
+| `POST /v1/library` | `{bookId, status?, series?, seriesNumber?}`. 201 when added, 200 when it was already there. |
+| `PATCH /v1/library/{id}` | Any of `status`, `currentPage`, `rating`, `startedOn`, `finishedOn`, `series`, `seriesNumber`. Rating 0 or an empty text clears it. |
 | `DELETE /v1/library/{id}` | 204 |
 
 Statuses: `want`, `reading`, `read`, `on_hold`, `dropped`.

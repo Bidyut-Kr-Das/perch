@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -14,7 +15,7 @@ import (
 func quest() identify.Candidate {
 	return identify.Candidate{
 		Title: "Assassin's Quest", Authors: []string{"Robin Hobb"}, ISBNs: []string{"9780553565690"},
-		Series: "Farseer", SeriesNumber: "3", Published: "1997",
+		Published: "1997",
 	}
 }
 
@@ -28,7 +29,7 @@ func TestSaveAndFindBooks(t *testing.T) {
 	check := func(name string, got []identify.Candidate, err error) {
 		t.Helper()
 		if err != nil || len(got) != 1 || got[0].BookID != id || !slices.Equal(got[0].Authors, []string{"Robin Hobb"}) ||
-			got[0].Series != "Farseer" || got[0].SeriesNumber != "3" || got[0].Published != "1997" {
+			got[0].Published != "1997" {
 			t.Fatalf("%s: %+v %v", name, got, err)
 		}
 	}
@@ -82,5 +83,42 @@ func TestSaveBookTwiceAtOnce(t *testing.T) {
 	wg.Wait()
 	if slices.Min(ids) != slices.Max(ids) {
 		t.Fatalf("one book became several: %v", ids)
+	}
+}
+
+func TestSaveBookOddRecords(t *testing.T) {
+	ctx := context.Background()
+	db := testdb.Pool(t)
+	save := func(c identify.Candidate) int64 {
+		t.Helper()
+		id, err := store.SaveBook(ctx, db, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	beowulf := identify.Candidate{Title: "Beowulf"}
+	if save(beowulf) != save(beowulf) {
+		t.Error("a book without author or ISBN was stored twice")
+	}
+	heaney := identify.Candidate{Title: "Beowulf", Authors: []string{" Seamus Heaney "}}
+	if save(heaney) == save(beowulf) {
+		t.Error("a translation merged into the book without an author")
+	}
+	if got, err := store.FindByTitleAuthor(ctx, db, "Beowulf", "Seamus Heaney"); err != nil || len(got) != 1 {
+		t.Errorf("author not trimmed: %v %v", got, err)
+	}
+	wrong := quest()
+	wrong.Title, wrong.Authors = "Cooking for Beginners", []string{"A Chef"}
+	if save(quest()) == save(wrong) {
+		t.Error("one shared ISBN merged two different books")
+	}
+	// Pride and Prejudice has thousands of editions.
+	classic := identify.Candidate{Title: "Pride and Prejudice", Authors: []string{"Jane Austen"}}
+	for i := range 4000 {
+		classic.ISBNs = append(classic.ISBNs, fmt.Sprintf("978%010d", i))
+	}
+	if save(classic) != save(classic) {
+		t.Error("a classic was stored twice")
 	}
 }

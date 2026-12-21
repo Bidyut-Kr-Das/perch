@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"sync"
 	"testing"
 
 	"perch/backend/internal/api"
@@ -25,6 +26,21 @@ func TestDevices(t *testing.T) {
 	// A retried registration (the first answer got lost) is the same user, not a second one.
 	if code := call(t, h, "POST", "/v1/devices", "", body, &again); code != 200 || again != first {
 		t.Fatalf("again: %d %+v", code, again)
+	}
+	// Two at once are one user too.
+	twice := `{"secret":"` + newSecret() + `"}`
+	var ids [3]struct{ UserID int64 }
+	var wg sync.WaitGroup
+	for i := range ids {
+		wg.Go(func() {
+			if code := call(t, h, "POST", "/v1/devices", "", twice, &ids[i]); code != 200 {
+				t.Errorf("at once: %d", code)
+			}
+		})
+	}
+	wg.Wait()
+	if ids[0].UserID == 0 || ids[0] != ids[1] || ids[1] != ids[2] {
+		t.Errorf("at once: %v", ids)
 	}
 	for _, bad := range []string{`{"secret":"short"}`, `{}`, `not json`} {
 		if code := call(t, h, "POST", "/v1/devices", "", bad, nil); code != 400 {

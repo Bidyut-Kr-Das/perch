@@ -43,7 +43,18 @@ func TestReadCover(t *testing.T) {
 			{Text: "— Ann Patchett", Top: .7, Height: .04},
 			{Text: "Madeline Miller", Top: .8, Height: .03},
 		}, "Circe", "Madeline Miller"},
-		"curly apostrophe": {[]Block{{Text: "Assassin’s  Quest", Height: .2}}, "Assassin's Quest", ""},
+		"curly apostrophe":                  {[]Block{{Text: "Assassin’s  Quest", Height: .2}}, "Assassin's Quest", ""},
+		"a novel, in the title's own block": {[]Block{{Text: "THE MARTIAN A NOVEL", Height: .2}}, "THE MARTIAN", ""},
+		"winner is a title too":             {[]Block{{Text: "The Winner", Height: .2}}, "The Winner", ""},
+		"bestseller is not an author": {[]Block{
+			{Text: "NEW YORK TIMES BESTSELLER", Top: .05, Height: .05},
+			{Text: "Circe", Top: .3, Height: .2},
+			{Text: "Madeline Miller", Top: .8, Height: .04},
+		}, "Circe", "Madeline Miller"},
+		"small words inside a name": {[]Block{
+			{Text: "Wind", Top: .3, Height: .2},
+			{Text: "Antoine de Saint-Exupery", Top: .8, Height: .04},
+		}, "Wind", "Antoine de Saint-Exupery"},
 		"nothing readable": {nil, "", ""},
 	} {
 		if g := ReadCover(c.blocks); g.Title != c.title || g.Author != c.author {

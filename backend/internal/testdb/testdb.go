@@ -27,9 +27,9 @@ func Pool(t *testing.T) *pgxpool.Pool {
 	rand.Read(b)
 	schema := "test_" + hex.EncodeToString(b)
 
-	cfg, err := pgxpool.ParseConfig(url)
+	cfg, err := store.Config(url)
 	if err != nil {
-		t.Fatal("DATABASE_URL does not parse") // not the error itself: it can quote the URL
+		t.Fatal(err)
 	}
 	cfg.MaxConns = 4
 	// A connect-time search_path is silently ignored by some hosts, so set it on every connection and check it.

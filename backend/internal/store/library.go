@@ -20,23 +20,26 @@ func ValidStatus(s string) bool { return slices.Contains(Statuses, s) }
 
 // Shelf is one person's copy of a book. Dates are YYYY-MM-DD.
 type Shelf struct {
-	ID          int64              `json:"id"`
-	BookID      int64              `json:"bookId"`
-	Status      string             `json:"status"`
-	CurrentPage *int               `json:"currentPage"`
-	Rating      *int               `json:"rating"`
-	StartedOn   *string            `json:"startedOn"`
-	FinishedOn  *string            `json:"finishedOn"`
-	Book        identify.Candidate `json:"book"`
+	ID           int64              `json:"id"`
+	BookID       int64              `json:"bookId"`
+	Status       string             `json:"status"`
+	CurrentPage  *int               `json:"currentPage"`
+	Rating       *int               `json:"rating"`
+	StartedOn    *string            `json:"startedOn"`
+	FinishedOn   *string            `json:"finishedOn"`
+	Series       *string            `json:"series"`
+	SeriesNumber *string            `json:"seriesNumber"`
+	Book         identify.Candidate `json:"book"`
 }
 
-// Patch changes only what is set. Rating 0 and an empty date clear the value.
+// Patch changes only what is set. Rating 0 and an empty text or date clear the value.
 type Patch struct {
-	Status      *string
-	CurrentPage *int
-	Rating      *int
-	StartedOn   *string
-	FinishedOn  *string
+	Status               *string
+	CurrentPage          *int
+	Rating               *int
+	StartedOn            *string
+	FinishedOn           *string
+	Series, SeriesNumber *string
 }
 
 // ApplyStatus fills in the dates nobody should have to type.
@@ -55,13 +58,13 @@ func ApplyStatus(s Shelf, status, today string) Shelf {
 
 // shelves reads user_books as u with their books. Every caller limits it to one user.
 func shelves(ctx context.Context, db querier, userID int64, and string, args ...any) ([]Shelf, error) {
-	rows, err := db.Query(ctx, `select u.id, u.book_id, u.status, u.current_page, u.rating, u.started_on::text, u.finished_on::text, `+bookColumns+`
+	rows, err := db.Query(ctx, `select u.id, u.book_id, u.status, u.current_page, u.rating, u.started_on::text, u.finished_on::text, u.series, u.series_number, `+bookColumns+`
 		from user_books u join books b on b.id = u.book_id where u.user_id = $1 `+and, append([]any{userID}, args...)...)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (s Shelf, err error) {
-		return s, row.Scan(append([]any{&s.ID, &s.BookID, &s.Status, &s.CurrentPage, &s.Rating, &s.StartedOn, &s.FinishedOn}, bookFields(&s.Book)...)...)
+		return s, row.Scan(append([]any{&s.ID, &s.BookID, &s.Status, &s.CurrentPage, &s.Rating, &s.StartedOn, &s.FinishedOn, &s.Series, &s.SeriesNumber}, bookFields(&s.Book)...)...)
 	})
 }
 
@@ -82,13 +85,13 @@ func ListShelf(ctx context.Context, db *pgxpool.Pool, userID int64) ([]Shelf, er
 
 // AddToShelf leaves a book that is already there as it is; created says which happened.
 // A book added as already read gets no finish date: it was finished on some earlier day.
-func AddToShelf(ctx context.Context, db *pgxpool.Pool, userID, bookID int64, status, today string) (s Shelf, created bool, err error) {
+func AddToShelf(ctx context.Context, db *pgxpool.Pool, userID, bookID int64, status, series, seriesNumber, today string) (s Shelf, created bool, err error) {
 	var started *string
 	if status == "reading" {
 		started = &today
 	}
-	tag, err := db.Exec(ctx, "insert into user_books (user_id, book_id, status, started_on) values ($1, $2, $3, $4::text::date) on conflict (user_id, book_id) do nothing",
-		userID, bookID, status, started)
+	tag, err := db.Exec(ctx, "insert into user_books (user_id, book_id, status, started_on, series, series_number) values ($1, $2, $3, $4::text::date, nullif($5, ''), nullif($6, '')) on conflict (user_id, book_id) do nothing",
+		userID, bookID, status, started, series, seriesNumber)
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) && pe.Code == "23503" { // foreign key: no such book
 		return s, false, ErrNotFound
@@ -119,18 +122,17 @@ func UpdateShelf(ctx context.Context, db *pgxpool.Pool, userID, id int64, p Patc
 				s.Rating = nil
 			}
 		}
-		if p.StartedOn != nil {
-			if s.StartedOn = p.StartedOn; *p.StartedOn == "" {
-				s.StartedOn = nil
-			}
-		}
-		if p.FinishedOn != nil {
-			if s.FinishedOn = p.FinishedOn; *p.FinishedOn == "" {
-				s.FinishedOn = nil
+		for _, f := range []struct{ to, from **string }{
+			{&s.StartedOn, &p.StartedOn}, {&s.FinishedOn, &p.FinishedOn}, {&s.Series, &p.Series}, {&s.SeriesNumber, &p.SeriesNumber},
+		} {
+			if *f.from != nil {
+				if *f.to = *f.from; **f.from == "" {
+					*f.to = nil
+				}
 			}
 		}
 		_, err = tx.Exec(ctx, `update user_books set status = $3, current_page = $4, rating = $5, started_on = $6::text::date, finished_on = $7::text::date,
-			updated_at = now() where user_id = $1 and id = $2`, userID, id, s.Status, s.CurrentPage, s.Rating, s.StartedOn, s.FinishedOn)
+			series = $8, series_number = $9, updated_at = now() where user_id = $1 and id = $2`, userID, id, s.Status, s.CurrentPage, s.Rating, s.StartedOn, s.FinishedOn, s.Series, s.SeriesNumber)
 		return err
 	})
 	return s, err

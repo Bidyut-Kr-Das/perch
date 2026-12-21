@@ -20,12 +20,15 @@ type Block struct {
 // Guess is what the cover seems to say.
 type Guess struct {
 	Title, Author, Series, SeriesNumber string
+	Second                              string   // the largest text that is not the title
 	Words                               []string // every other useful word, for a loose search
 }
 
 var (
 	// Praise and marketing. Reviewers are names too, so these go before looking for the author.
-	blurb = regexp.MustCompile(`(?i)["“”]|bestselling|best-selling|author of|\ba novel\b|\bpraise\b|\bwinner\b`)
+	blurb = regexp.MustCompile(`(?i)["“”]|best-?\s?sell(?:er|ing)|author of|\bpraise\b|\bwinner of\b`)
+	// "A Novel" often shares a block with the title, so only the words go.
+	aNovel = regexp.MustCompile(`(?i)[\s:]*\ba novel\b`)
 	// "— George R. R. Martin": a dash, then a name to the end.
 	credit     = regexp.MustCompile(`(?:^\s*[—–-]|\s[—–])\s*\p{Lu}[\p{L}.'’]*(?:\s+\p{Lu}[\p{L}.'’]*)*\s*$`)
 	seriesLine = regexp.MustCompile(`(?i)^book\s+(\w+)\s+of\s+(?:the\s+)?(.+?)(?:\s+(?:trilogy|series|saga|cycle|quartet))?$`)
@@ -41,6 +44,7 @@ func ReadCover(blocks []Block) Guess {
 	for _, b := range blocks {
 		// Text readers disagree on apostrophes; book databases mostly use the straight one.
 		b.Text = strings.ReplaceAll(strings.Join(strings.Fields(b.Text), " "), "’", "'")
+		b.Text = strings.TrimSpace(aNovel.ReplaceAllString(b.Text, ""))
 		if b.Text == "" || blurb.MatchString(b.Text) || credit.MatchString(b.Text) {
 			continue
 		}
@@ -81,14 +85,30 @@ func ReadCover(blocks []Block) Guess {
 	}
 	g.Title = strings.Join(title, " ")
 
-	var author Block
+	var author, second Block
 	for i, b := range rest {
-		if (i < from || i >= to) && looksLikeName(b.Text) && b.Height > author.Height {
+		if i >= from && i < to {
+			continue
+		}
+		if b.Height > second.Height {
+			second = b
+		}
+		if looksLikeName(b.Text) && b.Height > author.Height {
 			author = b
 		}
 	}
-	g.Author = author.Text
+	g.Author, g.Second = author.Text, second.Text
 	return g
+}
+
+// readings is the guess, plus the other way round when the biggest text could be a famous author's name.
+func (g Guess) readings() []Guess {
+	if g.Second == "" || !looksLikeName(g.Title) {
+		return []Guess{g}
+	}
+	swapped := g
+	swapped.Title, swapped.Author = g.Second, g.Title
+	return []Guess{g, swapped}
 }
 
 // sameLine: b follows a closely, and the two are about as tall as the title's biggest line.
@@ -109,14 +129,17 @@ func lastName(rest []Block, i, from, to int) bool {
 	return true
 }
 
+// Small words inside names: Antoine de Saint-Exupery, Ursula K. Le Guin.
+var particles = []string{"de", "da", "di", "du", "del", "della", "van", "von", "der", "den", "la", "le", "bin", "al"}
+
 // looksLikeName: two to four words, each starting with a capital.
 func looksLikeName(s string) bool {
 	words := strings.Fields(s)
 	if len(words) < 2 || len(words) > 4 {
 		return false
 	}
-	for _, w := range words {
-		if !unicode.IsUpper([]rune(w)[0]) {
+	for i, w := range words {
+		if !unicode.IsUpper([]rune(w)[0]) && (i == 0 || !slices.Contains(particles, w)) {
 			return false
 		}
 	}

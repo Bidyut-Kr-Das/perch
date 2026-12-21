@@ -27,11 +27,9 @@ type Candidate struct {
 	Genres        []string `json:"genres"`
 	Rating        float64  `json:"rating,omitempty"`
 	CoverURL      string   `json:"coverUrl,omitempty"`
-	ISBNs         []string `json:"isbns"` // ISBN-13, every known edition
-	Series        string   `json:"series,omitempty"`
-	SeriesNumber  string   `json:"seriesNumber,omitempty"`
-	GoogleBooksID string   `json:"googleBooksId,omitempty"`
-	OpenLibraryID string   `json:"openLibraryId,omitempty"`
+	ISBNs         []string `json:"-"` // ISBN-13, every known edition: thousands for a classic, so never sent to phones
+	GoogleBooksID string   `json:"-"`
+	OpenLibraryID string   `json:"-"`
 }
 
 // Query: ISBN wins, then Title (with Author if known), then loose Text.
@@ -145,7 +143,7 @@ func (o OpenLibrary) Search(ctx context.Context, q Query) ([]Candidate, error) {
 	return cs, nil
 }
 
-var client = &http.Client{Timeout: 6 * time.Second}
+var client = &http.Client{Timeout: 4 * time.Second}
 
 func getJSON(ctx context.Context, address string, v url.Values, out any) error {
 	r, err := http.NewRequestWithContext(ctx, http.MethodGet, address+"?"+v.Encode(), nil)

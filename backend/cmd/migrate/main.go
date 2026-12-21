@@ -5,8 +5,6 @@ import (
 	"context"
 	"log"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"perch/backend/internal/config"
 	"perch/backend/internal/store"
 )
@@ -17,9 +15,9 @@ func main() {
 		log.Fatal("DATABASE_URL is not set")
 	}
 	ctx := context.Background()
-	db, err := pgxpool.New(ctx, url)
+	db, err := store.Open(ctx, url)
 	if err != nil {
-		log.Fatal("could not open the database")
+		log.Fatal(err)
 	}
 	defer db.Close()
 	applied, err := store.Migrate(ctx, db)

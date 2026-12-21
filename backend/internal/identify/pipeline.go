@@ -5,12 +5,14 @@ import (
 	"log"
 	"slices"
 	"strings"
+	"time"
 )
 
-// Stored is our own database of books that someone has added before.
+// Stored is our own database of books, shared by everyone.
 type Stored interface {
 	FindByISBNs(ctx context.Context, isbns []string) ([]Candidate, error)
 	FindByTitleAuthor(ctx context.Context, title, author string) ([]Candidate, error)
+	Save(ctx context.Context, c Candidate) (int64, error)
 }
 
 type Pipeline struct {
@@ -19,72 +21,108 @@ type Pipeline struct {
 }
 
 // Result: Stage is which step found the book (0 barcode, 1 our own books, 2 title and author, 3 loose text), or -1.
+// Series is what the cover says; the book databases do not know it.
 type Result struct {
-	Stage      int         `json:"stage"`
-	Candidates []Candidate `json:"candidates"`
+	Stage        int         `json:"stage"`
+	Candidates   []Candidate `json:"candidates"`
+	Series       string      `json:"series,omitempty"`
+	SeriesNumber string      `json:"seriesNumber,omitempty"`
 }
 
-// Identify stops at the first step that finds something. A failing database or source counts as finding nothing.
-func (p *Pipeline) Identify(ctx context.Context, barcode string, blocks []Block) Result {
+const (
+	searchTime = 12 * time.Second // for all outside searches of one photo together
+	sureScore  = 0.85             // good enough to stop looking
+)
+
+// Identify stops at the first step that finds something. A source that fails counts as finding nothing.
+// What the sources return is saved here, so a phone only ever picks a book by id and cannot write book details.
+func (p *Pipeline) Identify(ctx context.Context, barcode string, blocks []Block) (Result, error) {
 	g := ReadCover(blocks)
+	stage, found, err := p.find(ctx, barcode, g)
+	if err != nil {
+		return Result{}, err
+	}
+	r := Result{Stage: stage, Candidates: []Candidate{}, Series: g.Series, SeriesNumber: g.SeriesNumber}
+	for _, c := range top(found, g.readings(), 5) {
+		if c.BookID == 0 {
+			if c.BookID, err = p.Stored.Save(ctx, c); err != nil {
+				return Result{}, err
+			}
+		}
+		// Two search hits can turn out to be one stored book.
+		if !slices.ContainsFunc(r.Candidates, func(o Candidate) bool { return o.BookID == c.BookID }) {
+			r.Candidates = append(r.Candidates, c)
+		}
+	}
+	return r, nil
+}
+
+func (p *Pipeline) find(ctx context.Context, barcode string, g Guess) (int, []Candidate, error) {
+	searchCtx, cancel := context.WithTimeout(ctx, searchTime)
+	defer cancel()
+	working := slices.Clone(p.Sources)
+	// search returns what the first helpful source has. One that failed is not asked again for this photo.
+	search := func(q Query, keep func(Candidate) bool) []Candidate {
+		for i := 0; i < len(working); {
+			cs, err := working[i].Search(searchCtx, q)
+			if err != nil {
+				log.Print("identify: ", err)
+				working = slices.Delete(working, i, i+1)
+				continue
+			}
+			i++
+			if cs = slices.DeleteFunc(slices.Clone(cs), func(c Candidate) bool { return !keep(c) }); len(cs) > 0 {
+				return cs
+			}
+		}
+		return nil
+	}
+
 	if isbn, ok := NormalizeISBN(barcode); ok {
 		found, err := p.Stored.FindByISBNs(ctx, []string{isbn})
 		if err != nil {
-			log.Print("identify: ", err)
+			return 0, nil, err
 		}
 		if len(found) == 0 {
-			found = p.search(ctx, Query{ISBN: isbn}, func(Candidate) bool { return true })
+			found = search(Query{ISBN: isbn}, func(Candidate) bool { return true })
 		}
 		if len(found) > 0 {
-			return result(0, found, g)
+			return 0, found, nil
 		}
 	}
-	// The title alone is not enough here: a stored book of the same name could hide the right one.
-	if g.Title != "" && g.Author != "" {
-		found, err := p.Stored.FindByTitleAuthor(ctx, g.Title, g.Author)
-		if err != nil {
-			log.Print("identify: ", err)
-		}
-		if len(found) > 0 {
-			return result(1, found, g)
-		}
-	}
-	good := func(c Candidate) bool { return Score(c, g) >= goodScore }
-	if g.Title != "" {
-		if found := p.search(ctx, Query{Title: g.Title, Author: g.Author}, good); len(found) > 0 {
-			return result(2, found, g)
-		}
-	}
-	if len(g.Words) > 0 {
-		if found := p.search(ctx, Query{Text: strings.Join(g.Words[:min(len(g.Words), 12)], " ")}, good); len(found) > 0 {
-			return result(3, found, g)
-		}
-	}
-	return Result{Stage: -1, Candidates: []Candidate{}}
-}
-
-// search returns what the first helpful source has.
-func (p *Pipeline) search(ctx context.Context, q Query, keep func(Candidate) bool) []Candidate {
-	for _, s := range p.Sources {
-		cs, err := s.Search(ctx, q)
-		if err != nil {
-			log.Print("identify: ", err)
+	readings := g.readings()
+	for _, r := range readings {
+		// The title alone is not enough here: a stored book of the same name could hide the right one.
+		if r.Title == "" || r.Author == "" {
 			continue
 		}
-		if cs = slices.DeleteFunc(slices.Clone(cs), func(c Candidate) bool { return !keep(c) }); len(cs) > 0 {
-			return cs
+		found, err := p.Stored.FindByTitleAuthor(ctx, r.Title, r.Author)
+		if err != nil {
+			return 0, nil, err
+		}
+		if len(found) > 0 {
+			return 1, found, nil
 		}
 	}
-	return nil
-}
-
-func result(stage int, found []Candidate, g Guess) Result {
-	top := Top(found, g, 5)
-	// Neither source knows about series, but the cover often says.
-	for i := range top {
-		if g.Series != "" && top[i].Series == "" && similar(top[i].Title, g.Title) > 0.8 {
-			top[i].Series, top[i].SeriesNumber = g.Series, g.SeriesNumber
+	good := func(c Candidate) bool { return best(c, readings) >= goodScore }
+	var found []Candidate
+	for _, r := range readings {
+		if r.Title == "" {
+			continue
+		}
+		found = append(found, search(Query{Title: r.Title, Author: r.Author}, good)...)
+		// Books about Stephen King are also called "Stephen King", so an unsure hit does not stop the second reading.
+		if slices.ContainsFunc(found, func(c Candidate) bool { return best(c, readings) >= sureScore }) {
+			break
 		}
 	}
-	return Result{Stage: stage, Candidates: top}
+	if len(found) > 0 {
+		return 2, found, nil
+	}
+	if len(g.Words) > 0 {
+		if found = search(Query{Text: strings.Join(g.Words[:min(len(g.Words), 12)], " ")}, good); len(found) > 0 {
+			return 3, found, nil
+		}
+	}
+	return -1, nil, nil
 }

@@ -6,8 +6,6 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"perch/backend/internal/api"
 	"perch/backend/internal/config"
 	"perch/backend/internal/identify"
@@ -19,9 +17,9 @@ func main() {
 	if cfg.DatabaseURLPooled == "" {
 		log.Fatal("DATABASE_URL_POOLED is not set")
 	}
-	db, err := pgxpool.New(context.Background(), cfg.DatabaseURLPooled)
+	db, err := store.Open(context.Background(), cfg.DatabaseURLPooled)
 	if err != nil {
-		log.Fatal("could not open the database") // the error can quote the URL, password included
+		log.Fatal(err)
 	}
 	var sources []identify.Source
 	if cfg.GoogleBooksKey != "" { // without a key Google allows no searches at all

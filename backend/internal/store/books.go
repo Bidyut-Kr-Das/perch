@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -13,13 +15,11 @@ import (
 // bookColumns, in the order bookFields scans them. Needs books as b.
 const bookColumns = `b.id, b.title, coalesce(b.subtitle, ''), coalesce(b.description, ''), coalesce(b.published, ''), coalesce(b.pages, 0),
 	b.genres, coalesce(b.average_rating, 0)::float8, coalesce(b.cover_url, ''), b.isbns, coalesce(b.google_books_id, ''), coalesce(b.open_library_id, ''),
-	array(select a.name from book_authors ba join authors a on a.id = ba.author_id where ba.book_id = b.id order by ba.position),
-	coalesce((select s.name from book_series bs join series s on s.id = bs.series_id where bs.book_id = b.id order by s.id limit 1), ''),
-	coalesce((select bs.number from book_series bs where bs.book_id = b.id order by bs.series_id limit 1), '')`
+	array(select a.name from book_authors ba join authors a on a.id = ba.author_id where ba.book_id = b.id order by ba.position)`
 
 func bookFields(c *identify.Candidate) []any {
 	return []any{&c.BookID, &c.Title, &c.Subtitle, &c.Description, &c.Published, &c.Pages,
-		&c.Genres, &c.Rating, &c.CoverURL, &c.ISBNs, &c.GoogleBooksID, &c.OpenLibraryID, &c.Authors, &c.Series, &c.SeriesNumber}
+		&c.Genres, &c.Rating, &c.CoverURL, &c.ISBNs, &c.GoogleBooksID, &c.OpenLibraryID, &c.Authors}
 }
 
 type querier interface {
@@ -58,8 +58,12 @@ func (b Books) FindByTitleAuthor(ctx context.Context, title, author string) ([]i
 	return FindByTitleAuthor(ctx, b.DB, title, author)
 }
 
-// SaveBook stores a book once for everyone. A book that is already here (same ISBN, or same title and author)
-// only gains what it was missing.
+func (b Books) Save(ctx context.Context, c identify.Candidate) (int64, error) {
+	return SaveBook(ctx, b.DB, c)
+}
+
+// SaveBook stores a book once for everyone. A book that is already here (same ISBN and a similar title, or same
+// title and author) only gains what it was missing. Only book databases may feed this, never a phone.
 func SaveBook(ctx context.Context, db *pgxpool.Pool, c identify.Candidate) (int64, error) {
 	var id int64
 	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
@@ -68,8 +72,14 @@ func SaveBook(ctx context.Context, db *pgxpool.Pool, c identify.Candidate) (int6
 			return err
 		}
 		known, err := FindByISBNs(ctx, tx, c.ISBNs)
-		if err == nil && len(known) == 0 && len(c.Authors) > 0 {
-			known, err = FindByTitleAuthor(ctx, tx, c.Title, c.Authors[0])
+		// Book databases sometimes file an ISBN under the wrong book.
+		known = slices.DeleteFunc(known, func(k identify.Candidate) bool { return !identify.SameTitle(k.Title, c.Title) })
+		if err == nil && len(known) == 0 {
+			if len(c.Authors) > 0 {
+				known, err = FindByTitleAuthor(ctx, tx, c.Title, c.Authors[0])
+			} else {
+				known, err = findBooks(ctx, tx, "lower(b.title) = lower($1) and not exists (select 1 from book_authors ba where ba.book_id = b.id)", c.Title)
+			}
 		}
 		if err != nil {
 			return err
@@ -97,32 +107,32 @@ func SaveBook(ctx context.Context, db *pgxpool.Pool, c identify.Candidate) (int6
 				return err
 			}
 		}
-		if len(known) == 0 || len(known[0].Authors) == 0 {
-			for i, name := range c.Authors {
-				if err := link(ctx, tx, "authors", name, "insert into book_authors (book_id, author_id, position) values ($1, $2, $3) on conflict do nothing", id, i); err != nil {
-					return err
-				}
-			}
+		if len(known) > 0 && len(known[0].Authors) > 0 {
+			return nil
 		}
-		if c.Series != "" && (len(known) == 0 || known[0].Series == "") {
-			return link(ctx, tx, "series", c.Series, "insert into book_series (book_id, series_id, number) values ($1, $2, nullif($3, '')) on conflict do nothing", id, c.SeriesNumber)
+		for i, name := range c.Authors {
+			if err := addAuthor(ctx, tx, id, strings.TrimSpace(name), i); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
 	return id, err
 }
 
-// link finds or creates a named row in table (authors or series), then ties it to the book.
-func link(ctx context.Context, tx pgx.Tx, table, name, insert string, bookID int64, extra any) error {
+func addAuthor(ctx context.Context, tx pgx.Tx, bookID int64, name string, position int) error {
+	if name == "" {
+		return nil
+	}
 	var id int64
-	err := tx.QueryRow(ctx, "select id from "+table+" where lower(name) = lower($1)", name).Scan(&id)
+	err := tx.QueryRow(ctx, "select id from authors where lower(name) = lower($1)", name).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		err = tx.QueryRow(ctx, "insert into "+table+" (name) values ($1) returning id", name).Scan(&id)
+		err = tx.QueryRow(ctx, "insert into authors (name) values ($1) returning id", name).Scan(&id)
 	}
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, insert, bookID, id, extra)
+	_, err = tx.Exec(ctx, "insert into book_authors (book_id, author_id, position) values ($1, $2, $3) on conflict do nothing", bookID, id, position)
 	return err
 }
 

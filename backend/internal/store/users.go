@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -22,6 +23,10 @@ func CreateDevice(ctx context.Context, db *pgxpool.Pool, hash []byte) (int64, er
 		_, err := tx.Exec(ctx, "insert into devices (user_id, secret_sha256) values ($1, $2)", id, hash)
 		return err
 	})
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && pe.Code == "23505" { // the same phone registered twice at once; the other call won
+		return UserBySecretHash(ctx, db, hash)
+	}
 	return id, err
 }
 

@@ -47,19 +47,6 @@ create table book_authors (
     primary key (book_id, author_id)
 );
 
-create table series (
-    id   bigserial primary key,
-    name text not null
-);
-create unique index series_name on series (lower(name));
-
-create table book_series (
-    book_id   bigint not null references books on delete cascade,
-    series_id bigint not null references series on delete cascade,
-    number    text,
-    primary key (book_id, series_id)
-);
-
 -- One person's copy of a book.
 create table user_books (
     id           bigserial primary key,
@@ -71,6 +58,8 @@ create table user_books (
     started_on   date,
     finished_on  date,
     cover_key    text,
+    series       text, -- personal: read off this person's photo, and theirs to correct
+    series_number text,
     created_at   timestamptz not null default now(),
     updated_at   timestamptz not null default now(),
     unique (user_id, book_id)

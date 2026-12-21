@@ -3,21 +3,23 @@ package api_test
 import (
 	"context"
 	"fmt"
-	"strings"
 	"testing"
 
 	"perch/backend/internal/api"
+	"perch/backend/internal/identify"
 	"perch/backend/internal/store"
 	"perch/backend/internal/testdb"
 )
-
-const questJSON = `{"title":"Assassin's Quest","authors":["Robin Hobb"],"isbns":["0-553-56569-9"],"series":"Farseer","seriesNumber":"3",
-	"coverUrl":"https://covers.openlibrary.org/b/id/368112-L.jpg"}`
 
 func TestLibraryFlow(t *testing.T) {
 	db := testdb.Pool(t)
 	h := api.Routes(api.Deps{DB: db})
 	a, b := register(t, h), register(t, h)
+	book, err := store.SaveBook(context.Background(), db, identify.Candidate{Title: "Assassin's Quest", Authors: []string{"Robin Hobb"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := fmt.Sprintf(`{"bookId":%d,"series":"Farseer","seriesNumber":"3"`, book)
 	list := func(secret string) (got []store.Shelf) {
 		t.Helper()
 		if code := call(t, h, "GET", "/v1/library", secret, "", &got); code != 200 || got == nil {
@@ -30,13 +32,10 @@ func TestLibraryFlow(t *testing.T) {
 	}
 
 	var first, again, patched store.Shelf
-	if code := call(t, h, "POST", "/v1/library", a, `{"candidate":`+questJSON+`}`, &first); code != 201 || first.Status != "want" || first.Book.Series != "Farseer" {
+	if code := call(t, h, "POST", "/v1/library", a, add+"}", &first); code != 201 || first.Status != "want" || *first.Series != "Farseer" || first.Book.Title != "Assassin's Quest" {
 		t.Fatalf("add: %d %+v", code, first)
 	}
-	if first.Book.ISBNs[0] != "9780553565690" {
-		t.Errorf("isbn not normalised: %v", first.Book.ISBNs)
-	}
-	if code := call(t, h, "POST", "/v1/library", a, `{"candidate":`+questJSON+`,"status":"reading"}`, &again); code != 200 || again.ID != first.ID || again.Status != "want" {
+	if code := call(t, h, "POST", "/v1/library", a, add+`,"status":"reading"}`, &again); code != 200 || again.ID != first.ID || again.Status != "want" {
 		t.Fatalf("add again: %d %+v", code, again)
 	}
 	if n := len(list(a)); n != 1 {
@@ -53,10 +52,11 @@ func TestLibraryFlow(t *testing.T) {
 		*patched.StartedOn != "2026-01-02" || *patched.FinishedOn != "2026-02-03" || *patched.CurrentPage != 120 {
 		t.Fatalf("dates: %d %+v", code, patched)
 	}
-	if code := call(t, h, "PATCH", path, a, `{"finishedOn":"","rating":0}`, &patched); code != 200 || patched.FinishedOn != nil || patched.Rating != nil {
+	if code := call(t, h, "PATCH", path, a, `{"finishedOn":"","rating":0,"seriesNumber":"","series":"The Farseer Trilogy"}`, &patched); code != 200 ||
+		patched.FinishedOn != nil || patched.Rating != nil || patched.SeriesNumber != nil || *patched.Series != "The Farseer Trilogy" {
 		t.Fatalf("clear: %d %+v", code, patched)
 	}
-	for _, bad := range []string{`{"status":"finished"}`, `{"rating":6}`, `{"currentPage":-1}`, `{"startedOn":"yesterday"}`} {
+	for _, bad := range []string{`{"status":"finished"}`, `{"rating":6}`, `{"currentPage":-1}`, `{"startedOn":"yesterday"}`, `{"startedOn":"0000-01-01"}`, `{"series":"a\u0000b"}`} {
 		if code := call(t, h, "PATCH", path, a, bad, nil); code != 400 {
 			t.Errorf("%s: %d", bad, code)
 		}
@@ -75,7 +75,7 @@ func TestLibraryFlow(t *testing.T) {
 	}
 
 	// The same book is shared, each shelf is personal.
-	if code := call(t, h, "POST", "/v1/library", b, fmt.Sprintf(`{"bookId":%d,"status":"read"}`, first.BookID), &again); code != 201 || again.FinishedOn != nil {
+	if code := call(t, h, "POST", "/v1/library", b, fmt.Sprintf(`{"bookId":%d,"status":"read"}`, first.BookID), &again); code != 201 || again.FinishedOn != nil || again.Series != nil {
 		t.Fatalf("b adds: %d %+v", code, again)
 	}
 	var books int
@@ -97,20 +97,22 @@ func TestLibraryFlow(t *testing.T) {
 }
 
 func TestAddRejects(t *testing.T) {
-	h := api.Routes(api.Deps{DB: testdb.Pool(t)})
+	db := testdb.Pool(t)
+	h := api.Routes(api.Deps{DB: db})
 	secret := register(t, h)
 	for body, want := range map[string]int{
-		`{}`:                           400,
-		`{"bookId":999999}`:            404,
-		`{"candidate":{"title":"  "}}`: 400,
-		`{"candidate":{"title":"x"},"status":"finished"}`:                          400,
-		`{"candidate":{"title":"` + strings.Repeat("x", 501) + `"}}`:               400,
-		`{"candidate":{"title":"x","coverUrl":"https://evil.example/a.jpg"}}`:      400,
-		`{"candidate":{"title":"x","coverUrl":"http://covers.openlibrary.org/a"}}`: 400,
-		`{"candidate":{"title":"x","isbns":["123"]}}`:                              400,
+		`{}`:                               400,
+		`{"bookId":999999}`:                404,
+		`{"bookId":1,"status":"finished"}`: 400,
+		// A phone cannot write book details, even for a real ISBN.
+		`{"candidate":{"title":"Fake","isbns":["9780553565690"]}}`: 400,
 	} {
 		if code := call(t, h, "POST", "/v1/library", secret, body, nil); code != want {
-			t.Errorf("%.80s: %d, want %d", body, code, want)
+			t.Errorf("%s: %d, want %d", body, code, want)
 		}
+	}
+	var n int
+	if err := db.QueryRow(context.Background(), "select count(*) from books").Scan(&n); err != nil || n != 0 {
+		t.Errorf("%d books written, %v", n, err)
 	}
 }

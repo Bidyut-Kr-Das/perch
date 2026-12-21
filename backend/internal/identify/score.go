@@ -29,10 +29,19 @@ func Score(c Candidate, g Guess) float64 {
 	return 0.6*similar(c.Title, g.Title) + 0.3*author + 0.1*words
 }
 
-// Top returns the n best, without the same book twice.
-func Top(cs []Candidate, g Guess, n int) []Candidate {
+// best is the score under the reading that fits the book most.
+func best(c Candidate, readings []Guess) float64 {
+	s := 0.0
+	for _, g := range readings {
+		s = max(s, Score(c, g))
+	}
+	return s
+}
+
+// top returns the n best, without the same book twice.
+func top(cs []Candidate, readings []Guess, n int) []Candidate {
 	sorted := slices.Clone(cs)
-	slices.SortStableFunc(sorted, func(a, b Candidate) int { return cmp.Compare(Score(b, g), Score(a, g)) })
+	slices.SortStableFunc(sorted, func(a, b Candidate) int { return cmp.Compare(best(b, readings), best(a, readings)) })
 	out := []Candidate{}
 	for _, c := range sorted {
 		if len(out) == n {
@@ -58,6 +67,9 @@ func firstOf(s []string) string {
 	}
 	return s[0]
 }
+
+// SameTitle is loose enough for subtitles and spelling, and strict enough to catch an ISBN filed under the wrong book.
+func SameTitle(a, b string) bool { return strings.EqualFold(a, b) || similar(a, b) >= 0.5 }
 
 // similar compares letter pairs (Dice), which forgives a few misread letters. Empty text is never similar.
 func similar(a, b string) float64 {

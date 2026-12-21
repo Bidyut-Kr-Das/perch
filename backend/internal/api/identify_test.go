@@ -26,8 +26,13 @@ func TestIdentifyRoute(t *testing.T) {
 		Candidates []identify.Candidate
 	}
 	body := `{"blocks":[{"text":"ROBIN HOBB","top":0.08,"height":0.07},{"text":"Assassin's Quest","top":0.3,"height":0.11}]}`
-	if code := call(t, h, "POST", "/v1/identify", secret, body, &got); code != 200 || got.Stage != 2 || len(got.Candidates) != 1 {
+	if code := call(t, h, "POST", "/v1/identify", secret, body, &got); code != 200 || got.Stage != 2 || len(got.Candidates) != 1 || got.Candidates[0].BookID == 0 {
 		t.Fatalf("%d %+v", code, got)
+	}
+	// It was kept, so the next scan of the same cover needs no outside search.
+	id := got.Candidates[0].BookID
+	if code := call(t, h, "POST", "/v1/identify", secret, body, &got); code != 200 || got.Stage != 1 || got.Candidates[0].BookID != id {
+		t.Fatalf("second scan: %d %+v", code, got)
 	}
 	if code := call(t, h, "POST", "/v1/identify", secret, `{"barcode":"`+strings.Repeat("9", 1<<20)+`"}`, nil); code != 413 {
 		t.Errorf("huge body: %d", code)

@@ -11,15 +11,18 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"perch/backend/internal/auth"
+	"perch/backend/internal/identify"
 	"perch/backend/internal/store"
 )
 
 type Deps struct {
-	DB *pgxpool.Pool
+	DB       *pgxpool.Pool
+	Identify *identify.Pipeline
 }
 
 func Routes(d Deps) http.Handler {
 	private := http.NewServeMux()
+	private.HandleFunc("POST /v1/identify", d.identify)
 	private.HandleFunc("GET /v1/library", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, http.StatusOK, []any{}) })
 
 	mux := http.NewServeMux()

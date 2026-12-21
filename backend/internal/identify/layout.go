@@ -125,7 +125,7 @@ func looksLikeName(s string) bool {
 
 func (g *Guess) addWords(s string) {
 	for _, w := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
-		if len([]rune(w)) >= 3 && !slices.Contains(g.Words, w) {
+		if len(g.Words) < 40 && len([]rune(w)) >= 3 && !slices.Contains(g.Words, w) {
 			g.Words = append(g.Words, w)
 		}
 	}

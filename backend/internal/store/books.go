@@ -47,6 +47,17 @@ func FindByTitleAuthor(ctx context.Context, db querier, title, author string) ([
 		select 1 from book_authors ba join authors a on a.id = ba.author_id where ba.book_id = b.id and lower(a.name) = lower($2)))`, title, author)
 }
 
+// Books is the stored books as identify wants them.
+type Books struct{ DB *pgxpool.Pool }
+
+func (b Books) FindByISBNs(ctx context.Context, isbns []string) ([]identify.Candidate, error) {
+	return FindByISBNs(ctx, b.DB, isbns)
+}
+
+func (b Books) FindByTitleAuthor(ctx context.Context, title, author string) ([]identify.Candidate, error) {
+	return FindByTitleAuthor(ctx, b.DB, title, author)
+}
+
 // SaveBook stores a book once for everyone. A book that is already here (same ISBN, or same title and author)
 // only gains what it was missing.
 func SaveBook(ctx context.Context, db *pgxpool.Pool, c identify.Candidate) (int64, error) {

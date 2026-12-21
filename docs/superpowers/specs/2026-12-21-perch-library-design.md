@@ -153,3 +153,11 @@ POST   /v1/uploads                 {contentType}       -> {key, url}
 - Exact scoring weights for stage 3; tune on real covers the owner provides.
 - Gemini model choice within the free tier; confirm limits in Google AI Studio before relying on stage 4.
 - Whether Vercel's Go runtime needs `go 1.24` or newer in `go.mod`.
+
+## Changes made while building (2026-12-21)
+
+- Series is personal: `series` and `series_number` on `user_books`, editable. It is read off a photo, so it is not shared. The `series` and `book_series` tables are gone.
+- `POST /v1/library` takes only `{bookId, status, series, seriesNumber}`. Book details are written by the server from the book databases, never by a phone. The unidentified-book plan must keep such books private to their owner.
+- `books.published` is text (`1997`, `1997-03` or a full date). Leaving `read` clears `finished_on`; adding a book as already `read` sets no date.
+- Google Books allows 0 searches a day without a key, so without `GOOGLE_BOOKS_API_KEY` only Open Library is used.
+- Dates use UTC on the server; the app should send the reader's own date when it matters.

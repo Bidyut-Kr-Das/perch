@@ -1,0 +1,52 @@
+package identify
+
+import (
+	"slices"
+	"testing"
+)
+
+var assassinsQuest = []Block{
+	{Text: "ROBIN HOBB", Top: .08, Height: .07},
+	{Text: "Assassin's Quest", Top: .30, Height: .11},
+	{Text: "Book Three of the Farseer Trilogy", Top: .45, Height: .035},
+	{Text: `"Fantasy as it ought to be written" — George R. R. Martin`, Top: .85, Height: .025},
+}
+
+func TestReadCoverAssassinsQuest(t *testing.T) {
+	g := ReadCover(assassinsQuest)
+	if g.Title != "Assassin's Quest" || g.Author != "ROBIN HOBB" || g.Series != "Farseer" || g.SeriesNumber != "3" {
+		t.Fatalf("%+v", g)
+	}
+	if !slices.Contains(g.Words, "farseer") || slices.Contains(g.Words, "martin") {
+		t.Fatalf("words: %v", g.Words)
+	}
+}
+
+func TestReadCover(t *testing.T) {
+	for name, c := range map[string]struct {
+		blocks        []Block
+		title, author string
+	}{
+		"title only": {[]Block{{Text: "Educated", Height: .2}}, "Educated", ""},
+		"title over two lines": {[]Block{
+			{Text: "The Night", Top: .20, Height: .10},
+			{Text: "Circus", Top: .31, Height: .10},
+			{Text: "Erin Morgenstern", Top: .80, Height: .05},
+		}, "The Night Circus", "Erin Morgenstern"},
+		"author as big as the title, right below it": {[]Block{
+			{Text: "EDUCATED", Top: .20, Height: .10},
+			{Text: "TARA WESTOVER", Top: .31, Height: .10},
+			{Text: "The Sunday Times bestselling memoir", Top: .70, Height: .03},
+		}, "EDUCATED", "TARA WESTOVER"},
+		"reviewer on their own line": {[]Block{
+			{Text: "Circe", Top: .3, Height: .2},
+			{Text: "— Ann Patchett", Top: .7, Height: .04},
+			{Text: "Madeline Miller", Top: .8, Height: .03},
+		}, "Circe", "Madeline Miller"},
+		"nothing readable": {nil, "", ""},
+	} {
+		if g := ReadCover(c.blocks); g.Title != c.title || g.Author != c.author {
+			t.Errorf("%s: title %q, author %q", name, g.Title, g.Author)
+		}
+	}
+}

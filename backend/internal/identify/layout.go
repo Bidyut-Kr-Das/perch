@@ -39,7 +39,8 @@ func ReadCover(blocks []Block) Guess {
 	var g Guess
 	var rest []Block
 	for _, b := range blocks {
-		b.Text = strings.Join(strings.Fields(b.Text), " ")
+		// Text readers disagree on apostrophes; book databases mostly use the straight one.
+		b.Text = strings.ReplaceAll(strings.Join(strings.Fields(b.Text), " "), "’", "'")
 		if b.Text == "" || blurb.MatchString(b.Text) || credit.MatchString(b.Text) {
 			continue
 		}

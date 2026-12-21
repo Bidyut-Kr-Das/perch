@@ -43,6 +43,7 @@ func TestReadCover(t *testing.T) {
 			{Text: "— Ann Patchett", Top: .7, Height: .04},
 			{Text: "Madeline Miller", Top: .8, Height: .03},
 		}, "Circe", "Madeline Miller"},
+		"curly apostrophe": {[]Block{{Text: "Assassin’s  Quest", Height: .2}}, "Assassin's Quest", ""},
 		"nothing readable": {nil, "", ""},
 	} {
 		if g := ReadCover(c.blocks); g.Title != c.title || g.Author != c.author {

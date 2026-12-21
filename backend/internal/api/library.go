@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"perch/backend/internal/auth"
 	"perch/backend/internal/store"
@@ -107,4 +108,6 @@ func validDate(s *string) bool {
 }
 
 // validText: short, and without the zero byte Postgres refuses.
-func validText(s *string) bool { return s == nil || len(*s) <= 200 && !strings.Contains(*s, "\x00") }
+func validText(s *string) bool {
+	return s == nil || utf8.RuneCountInString(*s) <= 200 && !strings.Contains(*s, "\x00")
+}

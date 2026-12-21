@@ -41,17 +41,19 @@ func best(c Candidate, readings []Guess) float64 {
 // top returns the n best, without the same book twice.
 func top(cs []Candidate, readings []Guess, n int) []Candidate {
 	sorted := slices.Clone(cs)
-	slices.SortStableFunc(sorted, func(a, b Candidate) int { return cmp.Compare(best(b, readings), best(a, readings)) })
+	slices.SortStableFunc(sorted, func(a, b Candidate) int {
+		// Equally good: the one with a picture.
+		return cmp.Or(cmp.Compare(best(b, readings), best(a, readings)), cmp.Compare(min(1, len(b.CoverURL)), min(1, len(a.CoverURL))))
+	})
 	out := []Candidate{}
 	for _, c := range sorted {
-		if len(out) == n {
-			break
-		}
-		if !slices.ContainsFunc(out, func(o Candidate) bool { return sameBook(o, c) }) {
+		if i := slices.IndexFunc(out, func(o Candidate) bool { return sameBook(o, c) }); i < 0 {
 			out = append(out, c)
+		} else if out[i].BookID == 0 {
+			out[i].fill(c)
 		}
 	}
-	return out
+	return out[:min(n, len(out))]
 }
 
 func sameBook(a, b Candidate) bool {
@@ -70,6 +72,21 @@ func firstOf(s []string) string {
 
 // SameTitle is loose enough for subtitles and spelling, and strict enough to catch an ISBN filed under the wrong book.
 func SameTitle(a, b string) bool { return strings.EqualFold(a, b) || similar(a, b) >= 0.5 }
+
+// fill takes what c is missing from another record of the same book.
+func (c *Candidate) fill(o Candidate) {
+	c.CoverURL = cmp.Or(c.CoverURL, o.CoverURL)
+	c.Description = cmp.Or(c.Description, o.Description)
+	c.Published = cmp.Or(c.Published, o.Published)
+	c.Pages = cmp.Or(c.Pages, o.Pages)
+	c.GoogleBooksID = cmp.Or(c.GoogleBooksID, o.GoogleBooksID)
+	c.OpenLibraryID = cmp.Or(c.OpenLibraryID, o.OpenLibraryID)
+	for _, n := range o.ISBNs {
+		if !slices.Contains(c.ISBNs, n) {
+			c.ISBNs = append(c.ISBNs, n)
+		}
+	}
+}
 
 // similar compares letter pairs (Dice), which forgives a few misread letters. Empty text is never similar.
 func similar(a, b string) float64 {

@@ -74,3 +74,20 @@ func TestReadCover(t *testing.T) {
 		}
 	}
 }
+
+// The real cover: the title runs up the side and is not read at all.
+var redRising = []Block{
+	{Text: "#1 NEW YORK TIMES BESTSELLING AUTHOR", Top: .03, Height: .02},
+	{Text: "PIERCE", Top: .07, Height: .07},
+	{Text: "BROWN", Top: .155, Height: .07},
+	{Text: "BOOK I OF THE", Top: .88, Height: .02},
+	{Text: "RED RISING", Top: .905, Height: .028},
+	{Text: "SERIES", Top: .945, Height: .018},
+}
+
+func TestReadCoverRomanSeriesOverThreeLines(t *testing.T) {
+	g := ReadCover(redRising)
+	if g.Series != "Red Rising" || g.SeriesNumber != "1" || g.Title != "PIERCE BROWN" {
+		t.Fatalf("%+v", g)
+	}
+}

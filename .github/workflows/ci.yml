@@ -35,8 +35,8 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      # Unit tests, Android lint (fails on errors such as calling an API newer than minSdk), then the R8-optimized release build. Both depend on checkReleaseNoInternet /
-      # checkDebugNoInternet, which fail the build if any library adds the INTERNET permission.
+      # Unit tests, Android lint (fails on errors such as calling an API newer than minSdk), then the R8-optimized release build.
+      # VaultOfflineTest is among the tests: it fails if anything that handles passwords could reach the network.
       - name: Test and build release
         run: ./gradlew testDebugUnitTest lintRelease assembleRelease
 

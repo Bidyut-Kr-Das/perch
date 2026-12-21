@@ -7,7 +7,7 @@ Perch is a private Android app for the owner, family and friends. Its password s
 | `android/` | The Android app (Kotlin, Jetpack Compose). CI builds it, and only when `android/` changes. |
 | `backend/` | The Go server for the Library, deployed to Vercel from this folder. See [backend/README.md](backend/README.md). |
 
-A private Android password manager and money tracker (EMIs, Metro card, passes, payments, monthly spending). It is fully offline: the app has no internet permission at all. It is meant to be sideloaded for the owner, family and friends.
+A private Android password manager and money tracker (EMIs, Metro card, passes, payments, monthly spending). Passwords and money stay on the phone; only the Library uses the internet. It is meant to be sideloaded for the owner, family and friends.
 
 - **Passwords**: suggested right below the login field while you sign in to apps and websites, through Android autofill. New logins are offered for saving.
 - **Track**: one tab for everything money that repeats, plus a monthly spending total.
@@ -16,6 +16,7 @@ A private Android password manager and money tracker (EMIs, Metro card, passes, 
   - **Pass** cards count down to a valid-till date; renewing asks for the new date. **Pay** cards remind you to pay someone by a date, once or monthly.
   - **Spent** logs a one-off expense. Every money movement is one entry in a log, so balances and the month total always agree.
   - Swipe a loan or a Pay card right to pay it. Payments land in **Paid** (top of Track), where a left swipe undoes one. Entries clear a month after paying, or a month after a loan's last EMI; the monthly totals keep them.
+- **Library**: hold the phone over a book. It finds the cover, takes the picture by itself, reads the text on the phone and asks the server which book it is; one tap adds it. Every change shows at once, works offline and is sent later. Scans made offline wait in a queue. There is no sign-in: the app makes its own secret key, which is encrypted in the vault and therefore in the backup.
 - **Backup**: an encrypted file in your Google Drive, written through Android's file picker. The Drive app does the uploading, so Vault never talks to the network.
 
 Design: `docs/superpowers/specs/2026-12-16-vault-app-design.md`. Plan: `docs/superpowers/plans/2026-12-16-vault-app.md`.
@@ -25,13 +26,20 @@ Design: `docs/superpowers/specs/2026-12-16-vault-app-design.md`. Plan: `docs/sup
 Run these from `android/`. Requirements: JDK 17+ (Android Studio's bundled JBR works) and the Android SDK with platform 37.
 
 ```bash
-./gradlew testDebugUnitTest      # 74 unit tests: crypto (RFC test vectors), vault format, loans, parser, domains, CSV and Credential Exchange import, Track math, JSON and migration, reminders
+./gradlew testDebugUnitTest      # 91 unit tests: crypto (RFC test vectors), vault format, loans, parser, domains, CSV and Credential Exchange import, Track math, JSON and migration, reminders, Library sync rules, the scanner's hold-still rule, and the check that keeps Vault off the network
 ./gradlew lintRelease            # Android lint; fails on errors such as calling an API newer than minSdk 28
 ./gradlew assembleDebug          # android/app/build/outputs/apk/debug/app-debug.apk
-./gradlew assembleRelease        # R8 full optimization + resource shrinking, about 2.3 MB
+./gradlew assembleRelease        # R8 full optimization + resource shrinking. Add -PlibraryApi=https://... for the Library's server
 ```
 
-Every build runs `check<Variant>NoInternet`, which fails if the merged manifest contains `android.permission.INTERNET`. That way no library can add network access silently.
+The app has the `INTERNET` permission for the Library. `VaultOfflineTest` keeps passwords away from it: only the `net` package may open connections, only the Library may use that package, and neither may touch vault data except for the Library's own key.
+
+### Trying it on a phone
+
+Two builds talk to a server on this PC instead of the real one (start it with `go run .` in `backend/`, then `adb reverse tcp:8080 tcp:8080`):
+
+- `./gradlew assemblePreview`: as fast as a release, signed with the local debug key, the same app as the real one.
+- `./gradlew assembleDebug`: "Perch test", a separate app with its own data. Screenshots work in it.
 
 ### Signed release
 
@@ -83,7 +91,7 @@ To move passwords in from Google Password Manager: in Vault go to Settings, Impo
 | Passwords at rest | AES-256-GCM under a random vault key. The vault key is wrapped three ways: by the master password (Argon2id, 64 MiB, at least 3 passes, tuned per device), by the recovery code (HKDF), and by a hardware Keystore key that needs a fresh strong fingerprint match, which a new fingerprint enrollment invalidates. |
 | Track (loans, cards, spending log) | AES-256-GCM under a hardware Keystore key with no user auth, so reminders and notification buttons work while locked. Readable on an unlocked phone, by design. |
 | Backup file | Same format as the vault: the header is authenticated by the body's GCM tag, and invalid Argon2 parameters are rejected before any work is done. |
-| Network | No `INTERNET` permission. The build fails if one appears. |
+| Network | Only the Library uses it. A unit test fails if code that handles passwords could reach the network. Google's on-device text reader may send its own usage statistics, never the picture or text. |
 | Screen | `FLAG_SECURE` in release builds: no screenshots, blank in recents. Every Vault window is excluded from autofill, so no other autofill service sees the master password. |
 | Keyboard | Every field sets `IME_FLAG_NO_PERSONALIZED_LEARNING` (Gboard shows its incognito icon), with autocorrect off. |
 | Clipboard | Copies are marked sensitive and cleared after 30 s. |

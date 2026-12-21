@@ -3,6 +3,7 @@ package identify
 import (
 	"context"
 	"log"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -17,7 +18,8 @@ type Stored interface {
 
 type Pipeline struct {
 	Stored  Stored
-	Sources []Source // asked in order
+	Sources []Source    // asked in order
+	Covers  *AppleBooks // nil: keep the sources' own covers
 }
 
 // Result: Stage is which step found the book (0 barcode, 1 our own books, 2 title and author, 3 loose text), or -1.
@@ -39,11 +41,18 @@ const (
 func (p *Pipeline) Identify(ctx context.Context, barcode string, blocks []Block) (Result, error) {
 	g := ReadCover(blocks)
 	stage, found, err := p.find(ctx, barcode, g)
+	log.Printf("identify: read title %q, author %q, series %q %s; stage %d, %d found", g.Title, g.Author, g.Series, g.SeriesNumber, stage, len(found))
 	if err != nil {
 		return Result{}, err
 	}
 	r := Result{Stage: stage, Candidates: []Candidate{}, Series: g.Series, SeriesNumber: g.SeriesNumber}
-	for _, c := range top(found, g.readings(), 5) {
+	best := top(found, g.readings(), 5)
+	if p.Covers != nil {
+		coverCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		p.Covers.Sharpen(coverCtx, best)
+		cancel()
+	}
+	for _, c := range best {
 		if c.BookID == 0 {
 			if c.BookID, err = p.Stored.Save(ctx, c); err != nil {
 				return Result{}, err
@@ -121,13 +130,28 @@ func (p *Pipeline) find(ctx context.Context, barcode string, g Guess) (int, []Ca
 			break
 		}
 	}
+	// again looks for the best hit in the first source under its clean title, unless it came from there. The first
+	// source has one full record per book, but only finds it when the title was read without a mistake.
+	again := func(found []Candidate) []Candidate {
+		b := top(found, readings, 1)[0]
+		if len(working) < 2 || b.OpenLibraryID != "" || len(b.Authors) == 0 {
+			return nil
+		}
+		cs, err := working[0].Search(searchCtx, Query{Title: editionNoise.ReplaceAllString(b.Title, ""), Author: b.Authors[0]})
+		if err != nil {
+			log.Print("identify: ", err)
+		}
+		return slices.DeleteFunc(slices.Clone(cs), func(c Candidate) bool { return !good(c) })
+	}
 	if len(found) > 0 {
-		return 2, found, nil
+		return 2, append(found, again(found)...), nil
 	}
 	if len(g.Words) > 0 {
 		if found = search(Query{Text: strings.Join(g.Words[:min(len(g.Words), 12)], " ")}, good); len(found) > 0 {
-			return 3, found, nil
+			return 3, append(found, again(found)...), nil
 		}
 	}
 	return -1, nil, nil
 }
+
+var editionNoise = regexp.MustCompile(`\s*[(\[:].*$|\s+\d{1,2}$`) // "(Deluxe Edition)", ": A Novel", " 01"

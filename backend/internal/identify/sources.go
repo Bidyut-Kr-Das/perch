@@ -48,6 +48,9 @@ const maxGenres = 5
 
 func (g GoogleBooks) Search(ctx context.Context, q Query) ([]Candidate, error) {
 	v := url.Values{"maxResults": {"10"}, "printType": {"books"}}
+	if q.ISBN == "" { // a number means one exact edition, whatever its language
+		v.Set("langRestrict", "en")
+	}
 	switch {
 	case q.ISBN != "":
 		v.Set("q", "isbn:"+q.ISBN)
@@ -76,8 +79,15 @@ func (g GoogleBooks) Search(ctx context.Context, q Query) ([]Candidate, error) {
 			}
 		}
 	}
-	if err := getJSON(ctx, cmp.Or(g.BaseURL, "https://www.googleapis.com/books/v1")+"/volumes", v, &out); err != nil {
+	address := cmp.Or(g.BaseURL, "https://www.googleapis.com/books/v1") + "/volumes"
+	if err := getJSON(ctx, address, v, &out); err != nil {
 		return nil, fmt.Errorf("google books: %w", err)
+	}
+	if len(out.Items) == 0 && v.Has("langRestrict") { // not an English book
+		v.Del("langRestrict")
+		if err := getJSON(ctx, address, v, &out); err != nil {
+			return nil, fmt.Errorf("google books: %w", err)
+		}
 	}
 	var cs []Candidate
 	for _, it := range out.Items {
@@ -89,10 +99,18 @@ func (g GoogleBooks) Search(ctx context.Context, q Query) ([]Candidate, error) {
 		cs = append(cs, Candidate{
 			Title: b.Title, Subtitle: b.Subtitle, Authors: list(b.Authors), Description: b.Description, Published: b.PublishedDate,
 			Pages: b.PageCount, Genres: list(b.Categories), Rating: b.AverageRating, ISBNs: cleanISBNs(isbns), GoogleBooksID: it.ID,
-			CoverURL: strings.Replace(b.ImageLinks.Thumbnail, "http://", "https://", 1),
+			CoverURL: googleCover(b.ImageLinks.Thumbnail),
 		})
 	}
 	return cs, nil
+}
+
+// googleCover asks for up to 800 pixels across; the plain link is a 128 pixel thumbnail, sometimes with a drawn page curl.
+func googleCover(link string) string {
+	if link == "" {
+		return ""
+	}
+	return strings.Replace(strings.Replace(link, "http://", "https://", 1), "&edge=curl", "", 1) + "&fife=w800"
 }
 
 func (o OpenLibrary) Search(ctx context.Context, q Query) ([]Candidate, error) {

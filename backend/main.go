@@ -26,7 +26,7 @@ func main() {
 	if cfg.GoogleBooksKey != "" { // without a key Google allows no searches at all
 		sources = append(sources, identify.GoogleBooks{Key: cfg.GoogleBooksKey})
 	}
-	h := api.Routes(api.Deps{DB: db, Identify: &identify.Pipeline{Stored: store.Books{DB: db}, Sources: sources}})
+	h := api.Routes(api.Deps{DB: db, Identify: &identify.Pipeline{Stored: store.Books{DB: db}, Sources: sources, Covers: &identify.AppleBooks{}}})
 	log.Print("listening on :", cfg.Port)
 	log.Fatal(http.ListenAndServe(":"+cfg.Port, h))
 }

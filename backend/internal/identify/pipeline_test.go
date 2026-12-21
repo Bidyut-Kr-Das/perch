@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"hash/crc32"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -131,4 +133,43 @@ func TestPipelineKeepsTheScannedISBN(t *testing.T) {
 	if err != nil || len(r.Candidates) != 1 || !slices.Contains(r.Candidates[0].ISBNs, "9780553565690") {
 		t.Fatalf("%+v %v", r, err)
 	}
+}
+
+// Decorative lettering is often misread. The second source forgives that, and its clean title then finds the
+// book in the first one, which has the better record.
+func TestPipelineAsksAgainWithTheCleanTitle(t *testing.T) {
+	strict := librarySource{Candidate{Title: "Red Rising", Authors: []string{"Pierce Brown"}, OpenLibraryID: "ol"}}
+	loose := &fakeSource{title: []Candidate{{Title: "Red Rising 01", Authors: []string{"Pierce Brown"}, GoogleBooksID: "g"}}}
+	p := Pipeline{Stored: fakeStored{}, Sources: []Source{strict, loose}}
+	r, err := p.Identify(context.Background(), "", []Block{{Text: "RED RISNG", Top: .3, Height: .15}, {Text: "PIERCE BROWN", Top: .8, Height: .06}})
+	if err != nil || r.Stage != 2 || len(r.Candidates) != 2 || r.Candidates[0].OpenLibraryID != "ol" {
+		t.Fatalf("%+v %v", r, err)
+	}
+}
+
+func TestPipelineUnreadableTitleWithSeries(t *testing.T) {
+	p := Pipeline{Stored: fakeStored{}, Sources: []Source{librarySource{Candidate{Title: "Red Rising", Authors: []string{"Pierce Brown"}}}}}
+	r, err := p.Identify(context.Background(), "", redRising)
+	if err != nil || len(r.Candidates) != 1 || r.Series != "Red Rising" {
+		t.Fatalf("%+v %v", r, err)
+	}
+}
+
+func TestSharpCovers(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"results":[
+			{"trackName":"RED RISING Omnibus","artistName":"Pierce Brown","artworkUrl100":"https://a/omnibus/100x100bb.jpg"},
+			{"trackName":"Red Rising","artistName":"Pierce Brown","artworkUrl100":"https://a/red/100x100bb.jpg"}]}`))
+	}))
+	defer s.Close()
+	cs := []Candidate{
+		{Title: "Red Rising (Deluxe Edition)", Authors: []string{"Pierce Brown"}, CoverURL: "small"},
+		{Title: "Golden Son", Authors: []string{"Pierce Brown"}, CoverURL: "own"},
+		{Title: "Red Rising", Authors: []string{"Someone Else"}, CoverURL: "own"},
+	}
+	AppleBooks{BaseURL: s.URL}.Sharpen(context.Background(), cs)
+	if cs[0].CoverURL != "https://a/red/600x900bb.jpg" || cs[1].CoverURL != "own" || cs[2].CoverURL != "own" {
+		t.Fatalf("%+v", cs)
+	}
+	AppleBooks{BaseURL: "http://127.0.0.1:1"}.Sharpen(context.Background(), cs) // down: nothing changes
 }

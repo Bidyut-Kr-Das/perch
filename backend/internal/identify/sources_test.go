@@ -59,7 +59,7 @@ func TestGoogleBooksSearch(t *testing.T) {
 	g := GoogleBooks{BaseURL: base, Key: "k"}
 	got, err := g.Search(context.Background(), Query{Title: "Assassin's Quest", Author: "Robin Hobb"})
 	checkQuest(t, got, err)
-	if got[0].CoverURL != "https://books.google.com/t?id=gb1&zoom=1" || got[0].Published != "1998-01-05" || got[0].GoogleBooksID != "gb1" {
+	if got[0].CoverURL != "https://books.google.com/t?id=gb1&zoom=1&fife=w800" || got[0].Published != "1998-01-05" || got[0].GoogleBooksID != "gb1" {
 		t.Errorf("%+v", got[0])
 	}
 	if q := last.Get("q"); q != `intitle:"Assassin's Quest" inauthor:"Robin Hobb"` || last.Get("key") != "k" {
@@ -98,5 +98,23 @@ func TestSourceErrors(t *testing.T) {
 		if _, err := s.Search(context.Background(), Query{Title: "x"}); err == nil {
 			t.Errorf("%T: a 429 gave no error", s)
 		}
+	}
+}
+
+func TestGoogleBooksPrefersEnglish(t *testing.T) {
+	var asked []string
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lang := r.URL.Query().Get("langRestrict")
+		asked = append(asked, lang)
+		if lang == "en" { // no English edition
+			w.Write([]byte(`{"totalItems":0}`))
+			return
+		}
+		http.ServeFile(w, r, "testdata/googlebooks_search.json")
+	}))
+	defer s.Close()
+	got, err := GoogleBooks{BaseURL: s.URL}.Search(context.Background(), Query{Title: "x"})
+	if err != nil || len(got) != 1 || !slices.Equal(asked, []string{"en", ""}) {
+		t.Fatalf("%v %v asked %v", got, err, asked)
 	}
 }

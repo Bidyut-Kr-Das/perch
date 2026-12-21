@@ -168,7 +168,7 @@ fun Button(text: String, modifier: Modifier = Modifier, enabled: Boolean = true,
     val bg = when { quiet -> p.raised; danger -> p.red; else -> p.fg }
     val fg = when { quiet -> p.fg; danger -> Color.White; else -> p.onFg }
     Box(
-        modifier.height(52.dp).press(if (enabled) onClick else null).clip(RoundedCornerShape(26.dp)).background(bg.copy(alpha = if (enabled) 1f else 0.35f)),
+        modifier.height(52.dp).press(if (enabled) onClick else null).clip(RoundedCornerShape(14.dp)).background(bg.copy(alpha = if (enabled) 1f else 0.35f)),
         contentAlignment = Alignment.Center,
     ) { T(text, color = fg, weight = 600) }
 }

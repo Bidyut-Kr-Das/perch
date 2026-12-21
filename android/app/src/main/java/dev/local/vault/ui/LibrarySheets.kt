@@ -92,8 +92,9 @@ fun BookSheet(bookId: Long, close: () -> Unit, say: Say) {
         }
         if (about) { Gap(14); T(b.description, size = 14.sp, color = p.muted) }
         Gap(20)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Status.entries.forEach { s -> Pick(s.label, i.status == s) { if (i.status != s) edit { it.withStatus(s, today) } } }
+        // All five on one line on a normal screen; a small screen or large text wraps them.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Status.entries.forEach { s -> Pick(if (s == Status.WANT) "Want" else s.label, i.status == s, pad = 10.dp) { if (i.status != s) edit { it.withStatus(s, today) } } }
         }
         if (i.status == Status.READING || i.page != null) {
             Gap(20)

@@ -242,11 +242,11 @@ fun Scan.guess() = blocks.maxByOrNull { it.height }?.text ?: "Book"
 
 /** One of several choices; the chosen one is solid. */
 @Composable
-fun Pick(text: String, on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun Pick(text: String, on: Boolean, modifier: Modifier = Modifier, pad: Dp = 13.dp, onClick: () -> Unit) {
     val p = LocalP.current
     val bg by androidx.compose.animation.animateColorAsState(if (on) p.fg else p.raised, calm(), label = "pickBg")
     val ink by androidx.compose.animation.animateColorAsState(if (on) p.onFg else p.muted, calm(), label = "pickInk")
-    Box(modifier.press(onClick).clip(RoundedCornerShape(10.dp)).background(bg).padding(horizontal = 13.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
+    Box(modifier.press(onClick).clip(RoundedCornerShape(10.dp)).background(bg).padding(horizontal = pad, vertical = 9.dp), contentAlignment = Alignment.Center) {
         T(text, size = 14.sp, weight = 600, color = ink, lines = 1)
     }
 }

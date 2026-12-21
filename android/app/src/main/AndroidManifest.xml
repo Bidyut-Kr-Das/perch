@@ -20,7 +20,7 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"
-        android:label="Perch"
+        android:label="${label}"
         android:supportsRtl="true"
         android:theme="@style/Theme.Vault"
         tools:targetApi="37">
@@ -46,7 +46,7 @@
         <service
             android:name=".autofill.VaultAutofillService"
             android:exported="true"
-            android:label="Perch"
+            android:label="${label}"
             android:permission="android.permission.BIND_AUTOFILL_SERVICE">
             <intent-filter>
                 <action android:name="android.service.autofill.AutofillService" />

@@ -92,7 +92,7 @@ fun Onboarding(onDone: () -> Unit) {
     when (step) {
         0 -> Screen {
             Gap(28)
-            Num("VAULT", 64.sp)
+            Num("PERCH", 64.sp)
             Gap(18)
             Title("Create your master password", "It unlocks your backup on a new phone. Nobody can reset it, so write it on paper and keep it somewhere safe.")
             var a by remember { mutableStateOf(TextFieldValue()) }

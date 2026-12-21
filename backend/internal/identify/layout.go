@@ -55,7 +55,7 @@ func ReadCover(blocks []Block) Guess {
 				n = m[1]
 			}
 			if n != "" {
-				g.Series, g.SeriesNumber = m[2], n
+				g.Series, g.SeriesNumber = calmCase(m[2]), n
 				continue
 			}
 		}
@@ -152,4 +152,20 @@ func (g *Guess) addWords(s string) {
 			g.Words = append(g.Words, w)
 		}
 	}
+}
+
+// calmCase turns a line printed in capitals into a normal title: THE LORD OF THE RINGS, The Lord of the Rings.
+func calmCase(s string) string {
+	if s != strings.ToUpper(s) {
+		return s
+	}
+	words := strings.Fields(strings.ToLower(s))
+	for i, w := range words {
+		if i == 0 || !slices.Contains([]string{"a", "an", "and", "in", "of", "on", "the", "to"}, w) {
+			r := []rune(w)
+			r[0] = unicode.ToUpper(r[0])
+			words[i] = string(r)
+		}
+	}
+	return strings.Join(words, " ")
 }

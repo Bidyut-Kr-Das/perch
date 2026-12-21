@@ -15,6 +15,7 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
+        manifestPlaceholders["label"] = "Perch"
         // The Library's server, https only. Empty until it is deployed: ./gradlew assembleRelease -PlibraryApi=https://...
         buildConfigField("String", "LIBRARY_API", "\"${providers.gradleProperty("libraryApi").getOrElse("")}\"")
         // Every phone has one of these two; the text reader would otherwise ship for emulators as well.
@@ -47,6 +48,11 @@ android {
         create("preview") {
             initWith(getByName("release"))
             signingConfig = signingConfigs.getByName("debug")
+        }
+        // Its own app beside the real one, so testing never touches real data.
+        debug {
+            applicationIdSuffix = ".test"
+            manifestPlaceholders["label"] = "Perch test"
         }
         for (name in listOf("preview", "debug")) getByName(name) {
             buildConfigField("String", "LIBRARY_API", "\"http://localhost:8080\"")

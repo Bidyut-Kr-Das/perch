@@ -22,6 +22,18 @@ func TestReadCoverAssassinsQuest(t *testing.T) {
 	}
 }
 
+func TestReadCoverSeriesInCapitals(t *testing.T) {
+	for line, want := range map[string]string{
+		"BOOK THREE OF THE FARSEER TRILOGY": "Farseer",
+		"BOOK 1 OF THE LORD OF THE RINGS":   "Lord of the Rings",
+		"Book Two of the MaddAddam Trilogy": "MaddAddam",
+	} {
+		if g := ReadCover([]Block{{Text: "T", Height: .2}, {Text: line, Top: .5, Height: .03}}); g.Series != want {
+			t.Errorf("%s: %q", line, g.Series)
+		}
+	}
+}
+
 func TestReadCover(t *testing.T) {
 	for name, c := range map[string]struct {
 		blocks        []Block

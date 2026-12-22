@@ -43,7 +43,7 @@ android {
             }
             proguardFiles("proguard-rules.pro")
         }
-        // For trying things on a phone: as fast as a release, but the Library talks to the server on this PC
+        // For trying things on a phone: as fast as a release, but the Library talks to the server on this PC, or to -PlibraryApi
         // (adb reverse tcp:8080 tcp:8080). Signed with the local debug key.
         create("preview") {
             initWith(getByName("release"))
@@ -55,7 +55,7 @@ android {
             manifestPlaceholders["label"] = "Perch test"
         }
         for (name in listOf("preview", "debug")) getByName(name) {
-            buildConfigField("String", "LIBRARY_API", "\"http://localhost:8080\"")
+            buildConfigField("String", "LIBRARY_API", "\"${providers.gradleProperty("libraryApi").getOrElse("http://localhost:8080")}\"")
         }
     }
     compileOptions {

@@ -160,4 +160,7 @@ POST   /v1/uploads                 {contentType}       -> {key, url}
 - `POST /v1/library` takes only `{bookId, status, series, seriesNumber}`. Book details are written by the server from the book databases, never by a phone. The unidentified-book plan must keep such books private to their owner.
 - `books.published` is text (`1997`, `1997-03` or a full date). Leaving `read` clears `finished_on`; adding a book as already `read` sets no date.
 - Google Books allows 0 searches a day without a key, so without `GOOGLE_BOOKS_API_KEY` only Open Library is used.
+- Identification (2026-12-23) no longer trusts the largest text: covers print titles in very different sizes. All words, and the title and author guesses, are searched at the same time in every source, and a book counts when its title and author are anywhere on the cover.
+- The Gemini step takes the JPEG as the request body instead of an S3 key, keeps nothing, and uses no search grounding: its title and author are checked against the book databases. The app sends the photo only when the server answers `photo: true`.
+- Photos picked from the gallery go into the same queue as offline scans, one book per photo.
 - Dates use UTC on the server; the app should send the reader's own date when it matters.

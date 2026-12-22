@@ -1,5 +1,7 @@
 package dev.local.vault.library
 
+import dev.local.vault.net.Refused
+import java.io.IOException
 import java.time.LocalDate
 import org.json.JSONArray
 import org.json.JSONObject
@@ -67,8 +69,24 @@ data class Item(
 /** One line of text on a cover; positions are fractions of the cover's height or width. */
 data class Block(val text: String, val top: Float, val left: Float, val height: Float)
 
-/** What the server made of a scan. [stage] -1 means nothing found. */
-data class Match(val stage: Int, val books: List<Book>, val series: String?, val seriesNumber: String?)
+/**
+ * What the server made of a scan. [stage] -1 means nothing found. [photo]: the text said too little, the server would
+ * like to see the cover. [title] is what it read off that photo.
+ */
+data class Match(val stage: Int, val books: List<Book>, val series: String?, val seriesNumber: String?, val photo: Boolean = false, val title: String? = null)
+
+/** Asks with the text first, and shows the photo only when the server wants it. The better of the two answers wins. */
+fun lookUp(byText: () -> Match, photo: () -> ByteArray?, byPhoto: (ByteArray) -> Match): Match {
+    val first = byText()
+    val jpeg = (if (first.photo) photo() else null) ?: return first
+    val second = try { byPhoto(jpeg) } catch (e: IOException) {
+        if (first.books.isEmpty()) throw e // nothing to show yet, so it is worth asking again later
+        return first
+    } catch (e: Refused) {
+        return first
+    }
+    return if (second.books.isEmpty()) first.copy(title = second.title) else second
+}
 
 /** A cover scanned without internet. [match] arrives later; the reader then confirms it. */
 data class Scan(val id: String, val barcode: String?, val blocks: List<Block>, val at: Long, val match: Match? = null)
@@ -151,7 +169,7 @@ object LibraryJson {
         JSONObject().put("text", it.text).put("top", it.top.toDouble()).put("left", it.left.toDouble()).put("height", it.height.toDouble())
     })
 
-    fun match(o: JSONObject) = Match(o.getInt("stage"), o.getJSONArray("candidates").objects(::book), o.text("series"), o.text("seriesNumber"))
+    fun match(o: JSONObject) = Match(o.getInt("stage"), o.getJSONArray("candidates").objects(::book), o.text("series"), o.text("seriesNumber"), o.optBoolean("photo"), o.text("title"))
 
     private fun item(i: Item) = personal(i).put("id", i.id ?: JSONObject.NULL).put("dirty", i.dirty).put("book", book(i.book))
 
@@ -174,7 +192,7 @@ object LibraryJson {
 
     private fun scan(s: Scan) = JSONObject().put("id", s.id).put("barcode", s.barcode ?: JSONObject.NULL).put("blocks", blocks(s.blocks)).put("at", s.at)
         .put("match", s.match?.let {
-            JSONObject().put("stage", it.stage).put("candidates", JSONArray(it.books.map(::book))).put("series", it.series.orEmpty()).put("seriesNumber", it.seriesNumber.orEmpty())
+            JSONObject().put("stage", it.stage).put("candidates", JSONArray(it.books.map(::book))).put("series", it.series.orEmpty()).put("seriesNumber", it.seriesNumber.orEmpty()).put("title", it.title.orEmpty())
         } ?: JSONObject.NULL)
 
     private fun scan(o: JSONObject) = Scan(

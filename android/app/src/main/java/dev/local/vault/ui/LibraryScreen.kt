@@ -137,6 +137,8 @@ fun LibraryScreen(scan: () -> Unit, sheet: (SheetKind) -> Unit) {
             T("No books yet", size = 20.sp, weight = 600)
             Gap(20)
             Button("Scan a book", Modifier.width(200.dp), onClick = scan)
+            Gap(10)
+            Button("Pick photos", Modifier.width(200.dp), quiet = true, onClick = LocalGallery.current)
         }
         return
     }
@@ -206,7 +208,7 @@ private fun AccessCode(refused: Boolean, use: (String) -> Unit) {
         }
         if (info) {
             Gap(8)
-            T("Books are looked up and synced only for people with a code. Ask the person who gave you Perch.", size = 14.sp, color = p.muted)
+            T("Books are looked up and synced only for people with a code. Ask the person who gave you Perch. A cover that is hard to read is sent as a photo and read by Google's AI.", size = 14.sp, color = p.muted)
         }
         Gap(12)
         Field(typed, { typed = it }, "Code", onDone = done)
@@ -262,7 +264,9 @@ private fun Waiting(s: Scan, open: () -> Unit) {
         val b = m?.books?.firstOrNull()
         if (b != null) Cover(b, 43.dp)
         else Box(Modifier.width(43.dp).fillMaxHeight().background(p.raised), contentAlignment = Alignment.Center) {
-            GlyphIcon(if (m == null) Glyph.CLOCK else Glyph.SCAN, p.muted, size = 18.dp)
+            val photo = scanPhoto(s.id, 8)
+            if (photo != null) Image(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else GlyphIcon(if (m == null) Glyph.CLOCK else Glyph.SCAN, p.muted, size = 18.dp)
         }
         Spacer(Modifier.width(10.dp))
         Column {

@@ -26,6 +26,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -109,7 +110,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** The moment of capture: the frozen camera picture, the cover cut out of it, and what was read. */
-private class Shot(val screen: Bitmap, val cover: Bitmap, val at: Rect, val barcode: String?, val blocks: List<Block>)
+private class Shot(val screen: Bitmap, val cover: Bitmap, val at: Rect, val barcode: String?, val blocks: List<Block>) {
+    /** Small, for sending. A little more than the cover: a title in odd letters can lie outside the text that was read. */
+    val jpeg: ByteArray by lazy {
+        val r = at.inflate(maxOf(at.width, at.height) * 0.2f).intersect(Rect(0f, 0f, screen.width.toFloat(), screen.height.toFloat()))
+        val cut = Bitmap.createBitmap(screen, r.left.toInt(), r.top.toInt(), r.width.toInt().coerceAtLeast(1), r.height.toInt().coerceAtLeast(1))
+        cut.small()
+    }
+}
 
 /** Point, hold still, done: finds the cover, takes the picture by itself, and shows which book it is. */
 @Composable
@@ -167,11 +175,11 @@ private fun BoxScope.Scanner(close: () -> Unit) {
         quietUntil[0] = SystemClock.uptimeMillis() + 900
     }
 
-    fun queue(s: Shot) = lib.edit { it.copy(scans = it.scans + Scan(UUID.randomUUID().toString(), s.barcode, s.blocks, System.currentTimeMillis())) }
+    fun queue(s: Shot) = lib.queue(Scan(UUID.randomUUID().toString(), s.barcode, s.blocks, System.currentTimeMillis()), s.jpeg)
 
     fun look(s: Shot) = scope.launch {
         val m = try {
-            withContext(Dispatchers.IO) { lib.identify(s.barcode, s.blocks) }
+            withContext(Dispatchers.IO) { lib.identify(s.barcode, s.blocks) { s.jpeg } }
         } catch (e: IOException) { null }
         if (shot !== s) return@launch // put away meanwhile
         if (m != null) {
@@ -219,8 +227,8 @@ private fun BoxScope.Scanner(close: () -> Unit) {
                 ?.let { Frame(it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()) }
             val (frame, blocks) = readCover(thing, r.getValue(text), view.width.toFloat(), view.height.toFloat())
             target = frame
-            // A book's barcode is certain, so it needs no holding still. Other barcodes are not 978 or 979.
-            val code = r.getValue(codes)?.firstNotNullOfOrNull { c -> c.rawValue?.takeIf { it.startsWith("978") || it.startsWith("979") } }
+            // A book's barcode is certain, so it needs no holding still.
+            val code = r.getValue(codes)?.firstNotNullOfOrNull(::isbn)
             if (code != null) {
                 if (code == doneBarcode[0]) return@MlKitAnalyzer // the back of the book just dealt with
                 val b = r.getValue(codes)?.firstOrNull { it.rawValue == code }?.boundingBox
@@ -250,8 +258,21 @@ private fun BoxScope.Scanner(close: () -> Unit) {
 
     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         Round("Close", "×") { shot = null; close() }
-        Round("Light", null, on = torch) { torch = !torch }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val gallery = LocalGallery.current
+            Round("Pick photos", null, glyph = Glyph.PHOTO) { shot = null; close(); gallery() }
+            Round("Light", null, on = torch) { torch = !torch }
+        }
     }
+    // Lettering that cannot be read never starts by itself, so after a moment there is a button.
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(s) { slow = false; if (s == null) { delay(3000); slow = true } }
+    if (slow && s == null) Box(
+        Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 34.dp)
+            .press({ capture(target ?: view.run { Frame(width * 0.1f, height * 0.15f, width * 0.9f, height * 0.85f) }, null) })
+            .size(74.dp).border(4.dp, Color.White, CircleShape).padding(9.dp).clip(CircleShape).background(Color.White)
+            .semantics { contentDescription = "Take the picture" },
+    )
     Pill(pill, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 18.dp))
 
     if (s != null) FoundCard(s, match, retry = { match = it }, dismiss = { again(null) }, Modifier.align(Alignment.BottomCenter)) { b, status ->
@@ -268,7 +289,7 @@ private fun BoxScope.Scanner(close: () -> Unit) {
  * The cover's place on screen and the lines on it, measured from the cover itself.
  * [thing] is the most prominent object; when the text says otherwise, the text wins.
  */
-private fun readCover(thing: Frame?, text: Text?, viewWidth: Float, viewHeight: Float): Pair<Frame?, List<Block>> {
+fun readCover(thing: Frame?, text: Text?, viewWidth: Float, viewHeight: Float): Pair<Frame?, List<Block>> {
     val lines = text?.textBlocks.orEmpty().flatMap { it.lines }.filter { it.boundingBox != null && it.text.any(Char::isLetter) }
     if (lines.isEmpty() || viewWidth <= 0f) return thing to emptyList()
     fun Frame.holds(l: Text.Line) = l.boundingBox!!.let { it.exactCenterX() in left..right && it.exactCenterY() in top..bottom }
@@ -382,7 +403,7 @@ private fun FoundCard(s: Shot, match: Match?, retry: (Match) -> Unit, dismiss: (
                 Spacer(Modifier.width(16.dp))
                 Loading()
             }
-            match.books.isEmpty() -> NotFound(s.blocks.maxByOrNull { it.height }?.text.orEmpty(), retry)
+            match.books.isEmpty() -> NotFound(match.title ?: s.blocks.maxByOrNull { it.height }?.text.orEmpty(), retry)
             else -> MatchCard(match, photo, slotAt, add)
         }
     }
@@ -419,11 +440,11 @@ private fun Loading() {
 }
 
 @Composable
-private fun Round(label: String, text: String?, modifier: Modifier = Modifier, on: Boolean = false, onClick: () -> Unit) {
+private fun Round(label: String, text: String?, modifier: Modifier = Modifier, on: Boolean = false, glyph: Glyph = Glyph.BOLT, onClick: () -> Unit) {
     Box(modifier.press(onClick).size(44.dp).clip(CircleShape).background(if (on) Amber else Color.Black.copy(alpha = 0.5f)).semantics { contentDescription = label },
         contentAlignment = Alignment.Center) {
         val ink = if (on) Color.Black else Color.White
-        if (text != null) T(text, size = 24.sp, color = ink) else GlyphIcon(Glyph.BOLT, ink)
+        if (text != null) T(text, size = 24.sp, color = ink) else GlyphIcon(glyph, ink)
     }
 }
 

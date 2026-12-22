@@ -2,6 +2,7 @@ package dev.local.vault.ui
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -207,26 +208,36 @@ private fun Progress(page: Int, pages: Int, set: (Int) -> Unit) {
     }
 }
 
-/** A queued scan: add it, look for it by title, or drop it. */
+/** A queued scan: add it, look for it by title, or drop it. Then the [next] one that is ready, as several photos can be picked at once. */
 @Composable
-fun ConfirmSheet(scanId: String, close: () -> Unit, say: Say) {
+fun ConfirmSheet(scanId: String, next: (String) -> Unit, close: () -> Unit, say: Say) {
     val lib = LocalContext.current.library
     val p = LocalP.current
     val s = lib.data.scans.firstOrNull { it.id == scanId }
     if (s == null) { LaunchedEffect(Unit) { close() }; return }
     var found by remember { mutableStateOf<Match?>(null) }
     val m = found ?: s.match
-    fun drop() = lib.edit { d -> d.copy(scans = d.scans.filterNot { it.id == scanId }) }
+    val photo = scanPhoto(scanId, 2)
+    fun done() {
+        val ready = lib.data.scans.firstOrNull { it.id != scanId && it.match != null }
+        lib.edit { d -> d.copy(scans = d.scans.filterNot { it.id == scanId }) }
+        if (ready != null) next(ready.id) else close()
+    }
+    if (photo != null && m?.books.isNullOrEmpty()) {
+        Image(photo, "Your photo", Modifier.height(170.dp).clip(RoundedCornerShape(8.dp)))
+        Gap(14)
+    }
     when {
-        m == null -> { T(s.guess(), size = 21.sp, weight = 700, lines = 2); Gap(6); T("Waiting for internet", color = p.muted) }
-        m.books.isEmpty() -> NotFound(s.guess()) { found = it }
-        else -> MatchCard(m) { b, st ->
+        m == null -> { T(s.guess(), size = 21.sp, weight = 700, lines = 2); Gap(6); T(if (lib.online) "Looking it up" else "Waiting for internet", color = p.muted) }
+        m.books.isEmpty() -> NotFound(m.title ?: s.guess()) { found = it }
+        else -> MatchCard(m, photo) { b, st ->
             lib.edit { it.add(b, st, m.series, m.seriesNumber, LocalDate.now()) }
-            drop(); close(); say("Added", null)
+            say("Added", null)
+            done()
         }
     }
     Gap(10)
-    Button("Remove", Modifier.fillMaxWidth(), quiet = true) { drop(); close() }
+    Button("Remove", Modifier.fillMaxWidth(), quiet = true, onClick = ::done)
 }
 
 /**

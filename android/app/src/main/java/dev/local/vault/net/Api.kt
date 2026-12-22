@@ -22,6 +22,9 @@ class Api(private val base: String, private val key: String, private val code: S
     fun identify(barcode: String?, blocks: List<Block>): Match =
         LibraryJson.match(JSONObject(call("POST", "/v1/identify", JSONObject().put("barcode", barcode.orEmpty()).put("blocks", LibraryJson.blocks(blocks)))))
 
+    /** The slowest call: somebody has to look at the picture. */
+    fun identifyPhoto(jpeg: ByteArray): Match = LibraryJson.match(JSONObject(call("POST", "/v1/identify/photo", jpeg, "image/jpeg")))
+
     /** Returns the entry as the server has it now. A book that was already there comes back unchanged. */
     fun add(bookId: Long, status: Status): Item =
         LibraryJson.shelfItem(call("POST", "/v1/library", JSONObject().put("bookId", bookId).put("status", status.wire)))
@@ -30,19 +33,21 @@ class Api(private val base: String, private val key: String, private val code: S
 
     fun delete(id: Long) { call("DELETE", "/v1/library/$id") }
 
-    private fun call(method: String, path: String, body: JSONObject? = null): String {
+    private fun call(method: String, path: String, body: JSONObject) = call(method, path, body.toString().toByteArray())
+
+    private fun call(method: String, path: String, body: ByteArray? = null, type: String = "application/json"): String {
         if (base.isEmpty()) throw IOException("no server in this build")
         val c = URL(base + path).openConnection() as HttpURLConnection
         try {
             c.requestMethod = method
             c.connectTimeout = 4_000
-            c.readTimeout = 20_000
+            c.readTimeout = 30_000
             c.setRequestProperty("Authorization", "Bearer $key")
             c.setRequestProperty("X-Perch-Code", code)
             if (body != null) {
                 c.doOutput = true
-                c.setRequestProperty("Content-Type", "application/json")
-                c.outputStream.use { it.write(body.toString().toByteArray()) }
+                c.setRequestProperty("Content-Type", type)
+                c.outputStream.use { it.write(body) }
             }
             if (c.responseCode !in 200..299) throw Refused(c.responseCode)
             return c.inputStream.use { it.readBytes().decodeToString() }

@@ -16,7 +16,7 @@ A private Android password manager and money tracker (EMIs, Metro card, passes, 
   - **Pass** cards count down to a valid-till date; renewing asks for the new date. **Pay** cards remind you to pay someone by a date, once or monthly.
   - **Spent** logs a one-off expense. Every money movement is one entry in a log, so balances and the month total always agree.
   - Swipe a loan or a Pay card right to pay it. Payments land in **Paid** (top of Track), where a left swipe undoes one. Entries clear a month after paying, or a month after a loan's last EMI; the monthly totals keep them.
-- **Library**: hold the phone over a book. It finds the cover, takes the picture by itself, reads the text on the phone and asks the server which book it is; one tap adds it. Every change shows at once, works offline and is sent later. Scans made offline wait in a queue. There is no sign-in: the app makes its own secret key, which is encrypted in the vault and therefore in the backup.
+- **Library**: hold the phone over a book. It finds the cover, takes the picture by itself, reads the text on the phone and asks the server which book it is; one tap adds it. Every change shows at once, works offline and is sent later. When the text does not say enough, the server asks for the photo and Google's Gemini reads the cover; its answer is only used to search the book databases. Photos can also be picked from the gallery, several at once. Scans made offline wait in a queue with their photo. There is no sign-in: the app makes its own secret key, which is encrypted in the vault and therefore in the backup.
 - **Backup**: an encrypted file in your Google Drive, written through Android's file picker. The Drive app does the uploading, so Vault never talks to the network.
 
 Design: `docs/superpowers/specs/2026-12-16-vault-app-design.md`. Plan: `docs/superpowers/plans/2026-12-16-vault-app.md`.
@@ -26,7 +26,7 @@ Design: `docs/superpowers/specs/2026-12-16-vault-app-design.md`. Plan: `docs/sup
 Run these from `android/`. Requirements: JDK 17+ (Android Studio's bundled JBR works) and the Android SDK with platform 37.
 
 ```bash
-./gradlew testDebugUnitTest      # 91 unit tests: crypto (RFC test vectors), vault format, loans, parser, domains, CSV and Credential Exchange import, Track math, JSON and migration, reminders, Library sync rules, the scanner's hold-still rule, and the check that keeps Vault off the network
+./gradlew testDebugUnitTest      # 94 unit tests: crypto (RFC test vectors), vault format, loans, parser, domains, CSV and Credential Exchange import, Track math, JSON and migration, reminders, Library sync rules, the scanner's hold-still rule, and the check that keeps Vault off the network
 ./gradlew lintRelease            # Android lint; fails on errors such as calling an API newer than minSdk 28
 ./gradlew assembleDebug          # android/app/build/outputs/apk/debug/app-debug.apk
 ./gradlew assembleRelease        # R8 full optimization + resource shrinking. Add -PlibraryApi=https://... for the Library's server
@@ -67,7 +67,15 @@ Keep the key safe. Every update has to be signed with the same key, or Android r
 - On every push and pull request to `main`, it runs the unit tests and the R8 release build.
 - On a `v*` tag, it also builds the signed APK and publishes a GitHub release with the APK and its SHA-256.
 
-Add these repository secrets:
+A push alone never makes a release. To make one, raise `versionCode` and `versionName`, commit, then:
+
+```bash
+git push
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+The tag build needs these repository secrets, and stops with an error without them:
 - `KEYSTORE_BASE64`: the output of `base64 -w0 release.jks`
 - `KEYSTORE_PASSWORD`
 - `KEY_ALIAS`
@@ -91,7 +99,7 @@ To move passwords in from Google Password Manager: in Vault go to Settings, Impo
 | Passwords at rest | AES-256-GCM under a random vault key. The vault key is wrapped three ways: by the master password (Argon2id, 64 MiB, at least 3 passes, tuned per device), by the recovery code (HKDF), and by a hardware Keystore key that needs a fresh strong fingerprint match, which a new fingerprint enrollment invalidates. |
 | Track (loans, cards, spending log) | AES-256-GCM under a hardware Keystore key with no user auth, so reminders and notification buttons work while locked. Readable on an unlocked phone, by design. |
 | Backup file | Same format as the vault: the header is authenticated by the body's GCM tag, and invalid Argon2 parameters are rejected before any work is done. |
-| Network | Only the Library uses it. A unit test fails if code that handles passwords could reach the network. Google's on-device text reader may send its own usage statistics, never the picture or text. |
+| Network | Only the Library uses it. A unit test fails if code that handles passwords could reach the network. Google's on-device text reader may send its own usage statistics, never the picture or text. Photos of covers whose text is not enough go through the server to Google's Gemini; the server does not keep them. |
 | Screen | `FLAG_SECURE` in release builds: no screenshots, blank in recents. Every Vault window is excluded from autofill, so no other autofill service sees the master password. |
 | Keyboard | Every field sets `IME_FLAG_NO_PERSONALIZED_LEARNING` (Gboard shows its incognito icon), with autocorrect off. |
 | Clipboard | Copies are marked sensitive and cleared after 30 s. |

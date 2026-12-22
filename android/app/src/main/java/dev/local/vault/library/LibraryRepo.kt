@@ -18,6 +18,7 @@ import java.io.File
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.security.MessageDigest
+import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONException
@@ -75,8 +76,29 @@ class LibraryRepo(private val ctx: Context) {
     private fun change(f: (LibraryData) -> LibraryData) {
         synchronized(this) { data = f(data) }
         // A full disk must not crash the app; the next change saves everything again.
-        disk.execute { runCatching { Files.writeAtomic(file, Keystore.sealLoans(LibraryJson.encode(data))) } }
+        disk.execute {
+            runCatching { Files.writeAtomic(file, Keystore.sealLoans(LibraryJson.encode(data))) }
+            // A photo goes when its scan does.
+            val needed = synchronized(this) { data.scans }.map { photoFile(it.id) }
+            ctx.filesDir.listFiles { f -> f.name.startsWith("scan.") && f !in needed }?.forEach { it.delete() }
+        }
     }
+
+    private fun photoFile(scanId: String) = File(ctx.filesDir, "scan.$scanId.bin")
+
+    /** Keeps a scan until the server has looked it up and the reader has dealt with it. */
+    fun queue(s: Scan, jpeg: ByteArray) {
+        // Together, or a save by another thread in between would take the photo for a leftover.
+        synchronized(this) {
+            disk.execute { runCatching { Files.writeAtomic(photoFile(s.id), Keystore.sealLoans(jpeg)) } }
+            change { it.copy(scans = it.scans + s) }
+        }
+        sync()
+    }
+
+    /** Blocking, and on the disk thread: a photo that is still being saved is waited for. */
+    fun photo(scanId: String): ByteArray? =
+        disk.submit(Callable { runCatching { Files.read(photoFile(scanId))?.let(Keystore::openLoans) }.getOrNull() }).get()
 
     fun sync() {
         if (!syncQueued.compareAndSet(false, true)) return
@@ -97,9 +119,9 @@ class LibraryRepo(private val ctx: Context) {
     }
 
     /** Looks a cover up right now. Throws [IOException] when that is not possible. Blocking. */
-    fun identify(barcode: String?, blocks: List<Block>): Match = try {
+    fun identify(barcode: String?, blocks: List<Block>, photo: () -> ByteArray? = { null }): Match = try {
         val api = api() ?: throw IOException("locked")
-        withAccount(api) { api.identify(barcode, blocks) }
+        withAccount(api) { lookUp({ api.identify(barcode, blocks) }, photo, api::identifyPhoto) }
     } catch (e: Refused) {
         if (hopeless(e)) NOTHING else throw IOException(e)
     } catch (e: JSONException) {
@@ -148,7 +170,7 @@ class LibraryRepo(private val ctx: Context) {
         change { it.merge(server) }
         // One at a time, oldest first. A scan stays until the reader confirms or removes it.
         for (s in data.scans.filter { it.match == null }.sortedBy { it.at }) each {
-            val m = try { api.identify(s.barcode, s.blocks) } catch (e: Refused) { if (hopeless(e)) NOTHING else throw e }
+            val m = try { lookUp({ api.identify(s.barcode, s.blocks) }, { photo(s.id) }, api::identifyPhoto) } catch (e: Refused) { if (hopeless(e)) NOTHING else throw e }
             change { d -> d.copy(scans = d.scans.map { if (it.id == s.id) it.copy(match = m) else it }) }
         }
     }

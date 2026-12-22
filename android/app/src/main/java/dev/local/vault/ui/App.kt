@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,12 +92,14 @@ fun App() {
         NoKeyboardLearning {
             Box(Modifier.fillMaxSize().background(LocalP.current.bg)) {
                 var onboarded by remember { mutableStateOf(repo.meta.getBoolean("onboarded", false)) }
-                when (val s = repo.state) {
-                    VaultState.Locked -> Unlock()
-                    else -> if (!onboarded) {
-                        Onboarding(onDone = { repo.meta.edit().putBoolean("onboarded", true).apply(); onboarded = true })
-                    } else if (s is VaultState.Unlocked) {
-                        Main(s.data)
+                GalleryHost {
+                    when (val s = repo.state) {
+                        VaultState.Locked -> Unlock()
+                        else -> if (!onboarded) {
+                            Onboarding(onDone = { repo.meta.edit().putBoolean("onboarded", true).apply(); onboarded = true })
+                        } else if (s is VaultState.Unlocked) {
+                            Main(s.data)
+                        }
                     }
                 }
             }
@@ -159,7 +162,9 @@ private fun Main(data: VaultData) {
             SheetKind.Add -> Sheet({ sheet = null }) { AddSheet(sheet = { sheet = it }) }
             SheetKind.Spent -> Sheet({ sheet = null }) { SpentSheet(close = { sheet = null }, say = sayWith) }
             is SheetKind.BookPage -> Sheet({ sheet = null }) { BookSheet(s.bookId, close = { sheet = null }, say = sayWith) }
-            is SheetKind.Confirm -> Sheet({ sheet = null }) { ConfirmSheet(s.scanId, close = { sheet = null }, say = sayWith) }
+            is SheetKind.Confirm -> Sheet({ sheet = null }) {
+                key(s.scanId) { ConfirmSheet(s.scanId, next = { sheet = SheetKind.Confirm(it) }, close = { sheet = null }, say = sayWith) }
+            }
             SheetKind.Paid -> Sheet({ sheet = null }) { PaidSheet(say = sayWith) }
             is SheetKind.BalanceAction -> (repo.track.cards.firstOrNull { it.id == s.id } as? BalanceCard)?.let { c ->
                 Sheet({ sheet = null }) { BalanceActionSheet(c, close = { sheet = null }, say = sayWith) }

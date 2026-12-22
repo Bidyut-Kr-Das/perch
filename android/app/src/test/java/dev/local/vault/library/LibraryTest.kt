@@ -1,9 +1,13 @@
 package dev.local.vault.library
 
+import dev.local.vault.net.Refused
+import java.io.IOException
 import java.time.LocalDate
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -111,8 +115,26 @@ class LibraryTest {
     }
 
     @Test
+    fun photoOnlyWhenTheTextIsNotEnough() {
+        val none = Match(-1, emptyList(), null, null, photo = true)
+        val unsure = Match(2, listOf(book(1)), null, null, photo = true)
+        val byPhoto = Match(4, listOf(book(2)), null, null)
+        val jpeg = byteArrayOf(1)
+        val sure = unsure.copy(photo = false)
+        assertEquals(sure, lookUp({ sure }, { error("not wanted") }, { error("not wanted") }))
+        assertEquals(byPhoto, lookUp({ unsure }, { jpeg }, { byPhoto }))
+        assertEquals(none, lookUp({ none }, { null }, { byPhoto })) // an old scan without a photo
+        // The photo said nothing: keep what the text gave, and the title for searching.
+        assertEquals(none.copy(title = "Carl"), lookUp({ none }, { jpeg }, { Match(-1, emptyList(), null, null, title = "Carl") }))
+        assertEquals(unsure, lookUp({ unsure }, { jpeg }, { throw IOException() }))
+        assertEquals(none, lookUp({ none }, { jpeg }, { throw Refused(500) }))
+        assertThrows(IOException::class.java) { lookUp({ none }, { jpeg }, { throw IOException() }) } // asked again later
+        assertEquals(true to "Carl", LibraryJson.match(JSONObject("""{"stage":-1,"candidates":[],"photo":true,"title":"Carl"}""")).let { it.photo to it.title })
+    }
+
+    @Test
     fun survivesTheDisk() {
-        val scan = Scan("s1", "9780553565690", listOf(Block("ROBIN HOBB", .1f, .2f, .07f)), 5, Match(2, listOf(book(9)), "Farseer", "3"))
+        val scan = Scan("s1", "9780553565690", listOf(Block("ROBIN HOBB", .1f, .2f, .07f)), 5, Match(2, listOf(book(9)), "Farseer", "3", title = "Quest"))
         val full = Book(1, "T", "s", listOf("A", "B"), "d", "1997", 300, listOf("Fantasy"), 4.5, "https://x/y.jpg")
         val d = LibraryData(
             listOf(Item(full, null, Status.READING, 12, 4, today, null, "Farseer", "3", true), item(2)),

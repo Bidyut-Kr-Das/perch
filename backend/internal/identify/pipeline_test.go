@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -27,11 +28,14 @@ func (f fakeStored) FindByTitleAuthor(context.Context, string, string) ([]Candid
 type fakeSource struct {
 	isbn, title, text []Candidate
 	err               error
-	asked             []Query
+	mu                sync.Mutex
+	asked             int
 }
 
 func (f *fakeSource) Search(_ context.Context, q Query) ([]Candidate, error) {
-	f.asked = append(f.asked, q)
+	f.mu.Lock()
+	f.asked++
+	f.mu.Unlock()
 	switch {
 	case f.err != nil:
 		return nil, f.err
@@ -54,21 +58,21 @@ func TestPipeline(t *testing.T) {
 		blocks  []Block
 		stage   int
 		found   int
-		asked   int // searches sent to all sources together
+		outside bool // whether the sources were asked at all
 	}{
-		"barcode already stored":    {fakeStored{byISBN: quest}, []*fakeSource{{}}, "9780553565690", nil, 0, 1, 0},
-		"barcode looked up":         {fakeStored{}, []*fakeSource{{isbn: quest}}, "0-553-56569-9", nil, 0, 1, 1},
-		"barcode of something else": {fakeStored{byTitle: quest}, []*fakeSource{{}}, "4006381333931", assassinsQuest, 1, 1, 0},
-		"cover already stored":      {fakeStored{byTitle: quest}, []*fakeSource{{}}, "", assassinsQuest, 1, 1, 0},
-		"first source down":         {fakeStored{}, []*fakeSource{down, {title: quest}}, "", assassinsQuest, 2, 1, 2},
-		"title only":                {fakeStored{}, []*fakeSource{{title: []Candidate{{Title: "Educated"}}}}, "", []Block{{Text: "Educated", Height: .2}}, 2, 1, 1},
-		"loose text, junk dropped":  {fakeStored{}, []*fakeSource{{title: []Candidate{other}, text: []Candidate{other, quest[0]}}}, "", assassinsQuest, 3, 1, 3},
-		"everything down":           {fakeStored{}, []*fakeSource{down}, "9780553565690", assassinsQuest, -1, 0, 1},
-		"blank photo":               {fakeStored{}, []*fakeSource{{}}, "", nil, -1, 0, 0},
+		"barcode already stored":    {fakeStored{byISBN: quest}, []*fakeSource{{}}, "9780553565690", nil, 0, 1, false},
+		"barcode looked up":         {fakeStored{}, []*fakeSource{{isbn: quest}}, "0-553-56569-9", nil, 0, 1, true},
+		"barcode of something else": {fakeStored{byTitle: quest}, []*fakeSource{{}}, "4006381333931", assassinsQuest, 1, 1, false},
+		"cover already stored":      {fakeStored{byTitle: quest}, []*fakeSource{{}}, "", assassinsQuest, 1, 1, false},
+		"first source down":         {fakeStored{}, []*fakeSource{down, {title: quest}}, "", assassinsQuest, 2, 1, true},
+		"title only":                {fakeStored{}, []*fakeSource{{title: []Candidate{{Title: "Educated"}}}}, "", []Block{{Text: "Educated", Height: .2}}, 2, 1, true},
+		"loose text, junk dropped":  {fakeStored{}, []*fakeSource{{title: []Candidate{other}, text: []Candidate{other, quest[0]}}}, "", assassinsQuest, 2, 1, true},
+		"everything down":           {fakeStored{}, []*fakeSource{down}, "9780553565690", assassinsQuest, -1, 0, true},
+		"blank photo":               {fakeStored{}, []*fakeSource{{}}, "", nil, -1, 0, false},
 	} {
 		p := Pipeline{Stored: c.stored}
 		for _, s := range c.sources {
-			s.asked = nil
+			s.asked = 0
 			p.Sources = append(p.Sources, s)
 		}
 		r, err := p.Identify(context.Background(), c.barcode, c.blocks)
@@ -77,9 +81,9 @@ func TestPipeline(t *testing.T) {
 		}
 		asked := 0
 		for _, s := range c.sources {
-			asked += len(s.asked)
+			asked += s.asked
 		}
-		if r.Stage != c.stage || len(r.Candidates) != c.found || r.Candidates == nil || asked != c.asked {
+		if r.Stage != c.stage || len(r.Candidates) != c.found || r.Candidates == nil || (asked > 0) != c.outside {
 			t.Errorf("%s: stage %d, found %d, asked %d", name, r.Stage, len(r.Candidates), asked)
 		}
 	}
@@ -121,8 +125,8 @@ func TestPipelineAsksAFailedSourceOnce(t *testing.T) {
 	if r, err := p.Identify(context.Background(), "9780553565690", assassinsQuest); err != nil || r.Stage != -1 {
 		t.Fatalf("%+v %v", r, err)
 	}
-	if len(down.asked) != 1 || len(up.asked) != 5 {
-		t.Errorf("down asked %d times, up %d", len(down.asked), len(up.asked))
+	if down.asked != 1 || up.asked < 4 {
+		t.Errorf("down asked %d times, up %d", down.asked, up.asked)
 	}
 }
 

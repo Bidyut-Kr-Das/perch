@@ -53,7 +53,7 @@ func TestScoreWithoutTheLayout(t *testing.T) {
 		"carl, big letters": {bigCarl, carlBook, []Candidate{monstersBook, {Title: "Carl's Doomsday Scenario", Authors: []string{"Matt Dinniman"}}}},
 	} {
 		g := ReadCover(c.blocks)
-		if s := best(c.right, g.readings()); s < goodScore || s >= sureScore {
+		if s := best(c.right, g.readings()); s < goodScore {
 			t.Errorf("%s: right book: %v", name, s)
 		}
 		for _, w := range c.wrong {

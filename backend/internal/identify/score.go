@@ -12,10 +12,7 @@ const goodScore = 0.45
 
 // Score says how well a book fits the cover, 0 to 1: title first, then author, then stray words.
 func Score(c Candidate, g Guess) float64 {
-	author := 0.0
-	for _, a := range c.Authors {
-		author = max(author, similar(a, g.Author))
-	}
+	author := c.byAuthor(g.Author)
 	words := 0.0
 	if len(g.Words) > 0 {
 		all := strings.ToLower(c.Title + " " + c.Subtitle + " " + strings.Join(c.Authors, " "))
@@ -27,6 +24,15 @@ func Score(c Candidate, g Guess) float64 {
 		words /= float64(len(g.Words))
 	}
 	return max(0.6*similar(c.Title, g.Title)+0.3*author+0.1*words, printed(c, g.All, words))
+}
+
+// byAuthor says how close the closest of the book's authors comes to name.
+func (c Candidate) byAuthor(name string) float64 {
+	s := 0.0
+	for _, a := range c.Authors {
+		s = max(s, similar(a, name))
+	}
+	return s
 }
 
 // printed scores a book by how much of its title and author is anywhere on the cover: with lines of very different

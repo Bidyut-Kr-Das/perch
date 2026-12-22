@@ -26,6 +26,7 @@ type Deps struct {
 func Routes(d Deps) http.Handler {
 	private := http.NewServeMux()
 	private.HandleFunc("POST /v1/identify", d.identify)
+	private.HandleFunc("POST /v1/identify/photo", d.identifyPhoto)
 	private.HandleFunc("GET /v1/library", d.listLibrary)
 	private.HandleFunc("POST /v1/library", d.addToLibrary)
 	private.HandleFunc("PATCH /v1/library/{id}", d.updateLibrary)

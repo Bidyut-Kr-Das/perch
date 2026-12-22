@@ -37,6 +37,14 @@ func TestIdentifyRoute(t *testing.T) {
 	if code := call(t, h, "POST", "/v1/identify", secret, `{"barcode":"`+strings.Repeat("9", 1<<20)+`"}`, nil); code != 413 {
 		t.Errorf("huge body: %d", code)
 	}
+	for photo, want := range map[string]int{"\xff\xd8\xff\xe0 a photo": 200, "<html>": 400, "\xff\xd8\xff" + strings.Repeat("9", 2<<20): 413} {
+		if code := call(t, h, "POST", "/v1/identify/photo", secret, photo, nil); code != want {
+			t.Errorf("photo %.10q: %d, want %d", photo, code, want)
+		}
+	}
+	if code := call(t, h, "POST", "/v1/identify/photo", "", "", nil); code != 401 {
+		t.Errorf("photo without secret: %d", code)
+	}
 	if code := call(t, h, "POST", "/v1/identify", "", body, nil); code != 401 {
 		t.Errorf("no secret: %d", code)
 	}

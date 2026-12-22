@@ -19,6 +19,9 @@ jobs:
     # Only the owner's pushes, tags and PRs run CI; anyone else's PR or fork is skipped.
     if: github.actor == 'Bidyut-Kr-Das'
     runs-on: ubuntu-latest
+    env:
+      # The Library's server, as the Gradle property libraryApi. Without it the Library in the release has no server.
+      ORG_GRADLE_PROJECT_libraryApi: https://perch-server.vercel.app
     defaults:
       run:
         working-directory: android

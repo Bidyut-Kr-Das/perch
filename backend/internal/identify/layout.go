@@ -22,6 +22,7 @@ type Guess struct {
 	Title, Author, Series, SeriesNumber string
 	Second                              string   // the largest text that is not the title
 	Words                               []string // every other useful word, for a loose search
+	All                                 string   // everything printed on it except the series line, for when the layout misleads
 }
 
 var (
@@ -62,6 +63,7 @@ func ReadCover(blocks []Block) Guess {
 			}
 		}
 		rest = append(rest, b)
+		g.All += " " + b.Text
 	}
 	if len(rest) == 0 {
 		return g

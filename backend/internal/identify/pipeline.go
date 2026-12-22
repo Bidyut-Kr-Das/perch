@@ -146,8 +146,12 @@ func (p *Pipeline) find(ctx context.Context, barcode string, g Guess) (int, []Ca
 	if len(found) > 0 {
 		return 2, append(found, again(found)...), nil
 	}
-	if len(g.Words) > 0 {
-		if found = search(Query{Text: strings.Join(g.Words[:min(len(g.Words), 12)], " ")}, good); len(found) > 0 {
+	// One misread word can spoil the loose search; the second biggest text alone may still be the title, or part of it.
+	for _, q := range []Query{{Text: strings.Join(g.Words[:min(len(g.Words), 12)], " ")}, {Title: g.Second}} {
+		if q == (Query{}) {
+			continue
+		}
+		if found = search(q, good); len(found) > 0 {
 			return 3, append(found, again(found)...), nil
 		}
 	}

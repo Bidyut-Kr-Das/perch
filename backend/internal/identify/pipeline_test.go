@@ -121,7 +121,7 @@ func TestPipelineAsksAFailedSourceOnce(t *testing.T) {
 	if r, err := p.Identify(context.Background(), "9780553565690", assassinsQuest); err != nil || r.Stage != -1 {
 		t.Fatalf("%+v %v", r, err)
 	}
-	if len(down.asked) != 1 || len(up.asked) != 4 {
+	if len(down.asked) != 1 || len(up.asked) != 5 {
 		t.Errorf("down asked %d times, up %d", len(down.asked), len(up.asked))
 	}
 }
@@ -172,4 +172,22 @@ func TestSharpCovers(t *testing.T) {
 		t.Fatalf("%+v", cs)
 	}
 	AppleBooks{BaseURL: "http://127.0.0.1:1"}.Sharpen(context.Background(), cs) // down: nothing changes
+}
+
+type sourceFunc func(Query) []Candidate
+
+func (f sourceFunc) Search(_ context.Context, q Query) ([]Candidate, error) { return f(q), nil }
+
+// The biggest line is misread, so it finds nothing and spoils the loose search too; the next biggest is fine.
+func TestPipelineTriesTheSecondLine(t *testing.T) {
+	src := sourceFunc(func(q Query) []Candidate {
+		if q.Title != "HE WHO FIGHTS" {
+			return nil
+		}
+		return []Candidate{{Title: "He Who Fights with Bears", Authors: []string{"Someone Else"}}, {Title: "He Who Fights with Monsters", Authors: []string{"Shirtaloon"}}}
+	})
+	r, err := (&Pipeline{Stored: fakeStored{}, Sources: []Source{src}}).Identify(context.Background(), "", monsters)
+	if err != nil || r.Stage != 3 || len(r.Candidates) != 1 || r.Candidates[0].Title != "He Who Fights with Monsters" {
+		t.Fatalf("%+v %v", r, err)
+	}
 }

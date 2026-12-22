@@ -23,7 +23,8 @@ Database changes are numbered SQL files in `internal/store/migrations`. Add a ne
 
 ## API
 
-JSON in and out. Everything except `/health` and `POST /v1/devices` needs `Authorization: Bearer <device secret>`.
+JSON in and out. Everything except `/health` needs `X-Perch-Code: <access code>`, one of those in `ACCESS_CODES`; without it the answer is 403.
+Everything except `/health` and `POST /v1/devices` needs `Authorization: Bearer <device secret>`.
 
 | Route | What |
 |---|---|

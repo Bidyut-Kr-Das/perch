@@ -19,7 +19,7 @@ func (oneBook) Search(context.Context, identify.Query) ([]identify.Candidate, er
 
 func TestIdentifyRoute(t *testing.T) {
 	db := testdb.Pool(t)
-	h := api.Routes(api.Deps{DB: db, Identify: &identify.Pipeline{Stored: store.Books{DB: db}, Sources: []identify.Source{oneBook{}}}})
+	h := api.Routes(api.Deps{Codes: []string{accessCode}, DB: db, Identify: &identify.Pipeline{Stored: store.Books{DB: db}, Sources: []identify.Source{oneBook{}}}})
 	secret := register(t, h)
 	var got struct {
 		Stage      int

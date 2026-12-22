@@ -102,12 +102,21 @@ class LibraryTest {
     }
 
     @Test
+    fun accessCode() {
+        val d = lib(item(1)).withCode(" code-of-\u200bann\n")
+        assertEquals("code-of-ann", d.code)
+        assertEquals(LibraryData(owner = "other", code = "code-of-ann"), d.emptyFor("other"))
+        // Saved before there were codes.
+        assertEquals("", LibraryJson.decode("""{"items":[],"deleted":[],"scans":[]}""".toByteArray()).code)
+    }
+
+    @Test
     fun survivesTheDisk() {
         val scan = Scan("s1", "9780553565690", listOf(Block("ROBIN HOBB", .1f, .2f, .07f)), 5, Match(2, listOf(book(9)), "Farseer", "3"))
         val full = Book(1, "T", "s", listOf("A", "B"), "d", "1997", 300, listOf("Fantasy"), 4.5, "https://x/y.jpg")
         val d = LibraryData(
             listOf(Item(full, null, Status.READING, 12, 4, today, null, "Farseer", "3", true), item(2)),
-            setOf(4L), listOf(scan, Scan("s2", null, emptyList(), 6)), "owner",
+            setOf(4L), listOf(scan, Scan("s2", null, emptyList(), 6)), "owner", "code-of-ann",
         )
         assertEquals(d, LibraryJson.decode(LibraryJson.encode(d)))
     }

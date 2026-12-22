@@ -12,6 +12,7 @@ type Config struct {
 	DatabaseURL       string // direct connection: migrations and tests
 	DatabaseURLPooled string // what the server uses
 	GoogleBooksKey    string
+	AccessCodes       []string // one per person, so one can be taken back
 	Port              string
 }
 
@@ -22,6 +23,11 @@ func Load() Config {
 		DatabaseURLPooled: os.Getenv("DATABASE_URL_POOLED"),
 		GoogleBooksKey:    os.Getenv("GOOGLE_BOOKS_API_KEY"),
 		Port:              os.Getenv("PORT"),
+	}
+	for _, code := range strings.Split(os.Getenv("ACCESS_CODES"), ",") {
+		if code = strings.TrimSpace(code); code != "" { // an empty code would let everybody in
+			c.AccessCodes = append(c.AccessCodes, code)
+		}
 	}
 	if c.DatabaseURLPooled == "" {
 		c.DatabaseURLPooled = c.DatabaseURL

@@ -16,7 +16,7 @@ func TestHealth(t *testing.T) {
 }
 
 func TestDevices(t *testing.T) {
-	h := api.Routes(api.Deps{DB: testdb.Pool(t)})
+	h := api.Routes(api.Deps{Codes: []string{accessCode}, DB: testdb.Pool(t)})
 	secret := newSecret()
 	body := `{"secret":"` + secret + `"}`
 	var first, again struct{ UserID int64 }

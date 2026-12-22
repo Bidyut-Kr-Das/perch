@@ -44,6 +44,15 @@ class LibraryRepo(private val ctx: Context) {
     var unknown by mutableStateOf(false)
         private set
 
+    /** The server wants an access code, or did not accept the one it got. */
+    var needsCode by mutableStateOf(false)
+        private set
+
+    fun useCode(typed: String) {
+        needsCode = false
+        edit { it.withCode(typed) }
+    }
+
     init {
         ctx.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) = sync()
@@ -81,6 +90,7 @@ class LibraryRepo(private val ctx: Context) {
             } catch (e: JSONException) {
                 false // some other server answered, like a Wi-Fi login page
             } catch (e: Refused) {
+                if (e.code == 403) needsCode = true
                 true // reached, but it failed there; the next change or opening tries again
             }
         }
@@ -97,7 +107,7 @@ class LibraryRepo(private val ctx: Context) {
     }
 
     /** The request itself is wrong, so asking again will not help. */
-    private fun hopeless(e: Refused) = e.code in 400..499 && e.code != 401 && e.code != 429
+    private fun hopeless(e: Refused) = e.code in 400..499 && e.code !in setOf(401, 403, 429)
 
     /** Null while locked: the key lives in the vault, which is also how it gets into the backup. */
     private fun api(): Api? {
@@ -107,9 +117,9 @@ class LibraryRepo(private val ctx: Context) {
         if (data.owner != owner) {
             // What was not sent yet belongs to the other Library: keep its file.
             if (data.owner.isNotEmpty()) runCatching { Files.writeAtomic(File(ctx.filesDir, "library.${data.owner}.bin"), Keystore.sealLoans(LibraryJson.encode(data))) }
-            change { if (it.owner.isEmpty()) it.copy(owner = owner) else LibraryData(owner = owner) }
+            change { if (it.owner.isEmpty()) it.copy(owner = owner) else it.emptyFor(owner) }
         }
-        return Api(BuildConfig.LIBRARY_API, key)
+        return Api(BuildConfig.LIBRARY_API, key, data.code)
     }
 
     /** A new key is registered on first use. A key that had books there is not: the empty list it would get would wipe this one. */
@@ -126,6 +136,7 @@ class LibraryRepo(private val ctx: Context) {
     private fun exchange(api: Api) {
         withAccount(api) { api.library() }
         unknown = false
+        needsCode = false
         // Each entry on its own: one the server chokes on must not hold up the others.
         for (id in data.deleted) each {
             if (id !in data.deleted) return@each // undone meanwhile
@@ -143,7 +154,7 @@ class LibraryRepo(private val ctx: Context) {
     }
 
     private fun each(f: () -> Unit) {
-        try { f() } catch (e: Refused) { if (e.code == 401) throw e } catch (e: SocketTimeoutException) { }
+        try { f() } catch (e: Refused) { if (e.code == 401 || e.code == 403) throw e } catch (e: SocketTimeoutException) { }
     }
 
     private fun send(api: Api, local: Item) {

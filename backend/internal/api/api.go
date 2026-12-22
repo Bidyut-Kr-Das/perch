@@ -3,10 +3,12 @@ package api
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -16,6 +18,7 @@ import (
 )
 
 type Deps struct {
+	Codes    []string // the access codes that are let in; none means nobody
 	DB       *pgxpool.Pool
 	Identify *identify.Pipeline
 }
@@ -31,8 +34,8 @@ func Routes(d Deps) http.Handler {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, http.StatusOK, map[string]bool{"ok": true}) })
-	mux.HandleFunc("POST /v1/devices", d.createDevice)
-	mux.Handle("/v1/", auth.Middleware(
+	mux.Handle("POST /v1/devices", d.withCode(http.HandlerFunc(d.createDevice)))
+	mux.Handle("/v1/", d.withCode(auth.Middleware(
 		func(ctx context.Context, hash []byte) (int64, error) {
 			id, err := store.UserBySecretHash(ctx, d.DB, hash)
 			if err != nil {
@@ -41,8 +44,20 @@ func Routes(d Deps) http.Handler {
 			return id, err
 		},
 		func(w http.ResponseWriter, status int) { writeErr(w, status, http.StatusText(status)) },
-	)(private))
+	)(private)))
 	return mux
+}
+
+// withCode lets a request through only with one of the access codes. 403, where an unknown device gets 401.
+func (d Deps) withCode(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		code := []byte(r.Header.Get("X-Perch-Code"))
+		if !slices.ContainsFunc(d.Codes, func(c string) bool { return subtle.ConstantTimeCompare([]byte(c), code) == 1 }) {
+			writeErr(w, http.StatusForbidden, "access code needed")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

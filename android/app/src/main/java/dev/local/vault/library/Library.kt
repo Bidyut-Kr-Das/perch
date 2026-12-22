@@ -76,13 +76,21 @@ data class Scan(val id: String, val barcode: String?, val blocks: List<Block>, v
 /**
  * Everything the Library keeps on the phone. [deleted] are server ids still to be deleted there.
  * [owner] ties it to one Library key, so another person's restored backup never shows this one's books.
+ * [code] is the access code the server's owner gave this person.
  */
 data class LibraryData(
     val items: List<Item> = emptyList(),
     val deleted: Set<Long> = emptySet(),
     val scans: List<Scan> = emptyList(),
     val owner: String = "",
+    val code: String = "",
 ) {
+    /** Only what can go into a request header is kept; a pasted code can bring spaces and line breaks. */
+    fun withCode(typed: String) = copy(code = typed.filter { it in '!'..'~' })
+
+    /** For another Library on this phone. The access code belongs to the person, so it stays. */
+    fun emptyFor(owner: String) = LibraryData(owner = owner, code = code)
+
     fun update(bookId: Long, f: (Item) -> Item) = copy(items = items.map { if (it.book.id == bookId) f(it) else it })
 
     /** New at the front. A book that is already here only changes its status. Added as Read gets no finish date: that was some earlier day. */
@@ -117,14 +125,14 @@ data class LibraryData(
 object LibraryJson {
     fun encode(d: LibraryData): ByteArray = JSONObject()
         .put("items", JSONArray(d.items.map(::item))).put("deleted", JSONArray(d.deleted.toList()))
-        .put("scans", JSONArray(d.scans.map(::scan))).put("owner", d.owner)
+        .put("scans", JSONArray(d.scans.map(::scan))).put("owner", d.owner).put("code", d.code)
         .toString().toByteArray()
 
     fun decode(b: ByteArray): LibraryData {
         val o = JSONObject(String(b))
         return LibraryData(
             o.getJSONArray("items").objects(::item), o.getJSONArray("deleted").let { a -> (0 until a.length()).map(a::getLong).toSet() },
-            o.getJSONArray("scans").objects(::scan), o.optString("owner"),
+            o.getJSONArray("scans").objects(::scan), o.optString("owner"), o.optString("code"),
         )
     }
 

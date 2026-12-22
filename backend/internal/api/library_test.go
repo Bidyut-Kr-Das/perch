@@ -13,7 +13,7 @@ import (
 
 func TestLibraryFlow(t *testing.T) {
 	db := testdb.Pool(t)
-	h := api.Routes(api.Deps{DB: db})
+	h := api.Routes(api.Deps{Codes: []string{accessCode}, DB: db})
 	a, b := register(t, h), register(t, h)
 	book, err := store.SaveBook(context.Background(), db, identify.Candidate{Title: "Assassin's Quest", Authors: []string{"Robin Hobb"}})
 	if err != nil {
@@ -98,7 +98,7 @@ func TestLibraryFlow(t *testing.T) {
 
 func TestAddRejects(t *testing.T) {
 	db := testdb.Pool(t)
-	h := api.Routes(api.Deps{DB: db})
+	h := api.Routes(api.Deps{Codes: []string{accessCode}, DB: db})
 	secret := register(t, h)
 	for body, want := range map[string]int{
 		`{}`:                               400,

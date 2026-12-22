@@ -14,7 +14,7 @@ import org.json.JSONObject
 class Refused(val code: Int) : Exception("HTTP $code")
 
 /** The Library's server. Blocking: call it off the main thread. */
-class Api(private val base: String, private val key: String) {
+class Api(private val base: String, private val key: String, private val code: String) {
     fun register() { call("POST", "/v1/devices", JSONObject().put("secret", key)) }
 
     fun library(): List<Item> = LibraryJson.shelf(call("GET", "/v1/library"))
@@ -38,6 +38,7 @@ class Api(private val base: String, private val key: String) {
             c.connectTimeout = 4_000
             c.readTimeout = 20_000
             c.setRequestProperty("Authorization", "Bearer $key")
+            c.setRequestProperty("X-Perch-Code", code)
             if (body != null) {
                 c.doOutput = true
                 c.setRequestProperty("Content-Type", "application/json")

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -51,6 +52,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -125,9 +127,13 @@ fun LibraryScreen(scan: () -> Unit, sheet: (SheetKind) -> Unit) {
     }
 
     if (d.items.isEmpty() && d.scans.isEmpty()) {
-        Column(Modifier.fillMaxSize().padding(bottom = 80.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxSize().imePadding().padding(start = 22.dp, end = 22.dp, bottom = 80.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             PerchMark()
             Gap(14)
+            if (lib.needsCode) {
+                AccessCode(d.code.isNotEmpty(), lib::useCode)
+                return@Column
+            }
             T("No books yet", size = 20.sp, weight = 600)
             Gap(20)
             Button("Scan a book", Modifier.width(200.dp), onClick = scan)
@@ -150,7 +156,7 @@ fun LibraryScreen(scan: () -> Unit, sheet: (SheetKind) -> Unit) {
                 Spacer(Modifier.width(10.dp))
                 Num("${d.items.size}", 22.sp, color = p.muted)
                 Spacer(Modifier.weight(1f))
-                if (!lib.online || lib.unknown) T(if (lib.unknown) "Not syncing" else "Offline", Modifier.padding(end = 12.dp), size = 13.sp, color = p.muted)
+                if (!lib.online || lib.unknown || lib.needsCode) T(if (lib.unknown || lib.needsCode) "Not syncing" else "Offline", Modifier.padding(end = 12.dp), size = 13.sp, color = p.muted)
                 Row(Modifier.press(scan).clip(RoundedCornerShape(10.dp)).background(p.raised).padding(horizontal = 14.dp).height(36.dp), verticalAlignment = Alignment.CenterVertically) {
                     GlyphIcon(Glyph.SCAN, p.fg, size = 18.dp)
                     Spacer(Modifier.width(8.dp))
@@ -158,6 +164,7 @@ fun LibraryScreen(scan: () -> Unit, sheet: (SheetKind) -> Unit) {
                 }
             }
         }
+        if (lib.needsCode) item("code", span = { GridItemSpan(3) }) { AccessCode(d.code.isNotEmpty(), lib::useCode) }
         val used = Status.entries.filter { s -> d.items.any { it.status == s } }
         if (used.size > 1) item("filters", span = { GridItemSpan(3) }) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -181,6 +188,30 @@ fun LibraryScreen(scan: () -> Unit, sheet: (SheetKind) -> Unit) {
                 T(authorsOf(i.book), size = 12.sp, color = p.muted, lines = 1)
             }
         }
+    }
+}
+
+/** Asks for the code that opens the server. [refused]: there is one already, and it did not work. */
+@Composable
+private fun AccessCode(refused: Boolean, use: (String) -> Unit) {
+    val p = LocalP.current
+    var typed by remember { mutableStateOf(TextFieldValue()) }
+    var info by remember { mutableStateOf(false) }
+    val done = { if (typed.text.isNotBlank()) use(typed.text) }
+    Tile(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            T(if (refused) "This code does not work" else "Access code", size = 17.sp, weight = 600)
+            Spacer(Modifier.width(10.dp))
+            InfoDot(info, "About the access code") { info = !info }
+        }
+        if (info) {
+            Gap(8)
+            T("Books are looked up and synced only for people with a code. Ask the person who gave you Perch.", size = 14.sp, color = p.muted)
+        }
+        Gap(12)
+        Field(typed, { typed = it }, "Code", onDone = done)
+        Gap(10)
+        Button("Save", Modifier.fillMaxWidth(), enabled = typed.text.isNotBlank(), onClick = done)
     }
 }
 

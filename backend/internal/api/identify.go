@@ -34,6 +34,15 @@ func (d Deps) covers(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// amazon is for books that came without a link. The address is empty when no edition is known to be sold.
+func (d Deps) amazon(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	b, err := store.Book(r.Context(), d.DB, id)
+	if !failed(w, r, err) {
+		writeJSON(w, http.StatusOK, map[string]string{"url": d.Identify.Amazon.Link(r.Context(), "", b.ISBNs)})
+	}
+}
+
 // identifyPhoto takes the JPEG itself as the body. The photo is not kept.
 func (d Deps) identifyPhoto(w http.ResponseWriter, r *http.Request) {
 	jpeg, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2<<20))

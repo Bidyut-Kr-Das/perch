@@ -25,6 +25,7 @@ type Pipeline struct {
 	Stored  Stored
 	Sources []Source    // the first one has the best records
 	Covers  *AppleBooks // nil: keep the sources' own covers
+	Amazon  *Amazon     // nil: no links
 	Reader  Reader      // nil: photos are never asked for
 }
 
@@ -64,7 +65,7 @@ func (p *Pipeline) Identify(ctx context.Context, barcode string, blocks []Block)
 	if err != nil {
 		return Result{}, err
 	}
-	r, err := p.result(ctx, stage, found, g)
+	r, err := p.result(ctx, stage, found, g, isbn)
 	// A barcode or one of our own books is certain; so are the title and the author together.
 	sure := stage == 0 || stage == 1 || slices.ContainsFunc(found, func(c Candidate) bool { return best(c, g.readings()) >= plainScore })
 	r.Photo = p.Reader != nil && !sure
@@ -98,19 +99,30 @@ func (p *Pipeline) IdentifyPhoto(ctx context.Context, jpeg []byte) (Result, erro
 	if theirs := slices.DeleteFunc(slices.Clone(found), func(c Candidate) bool { return c.byAuthor(g.Author) < 0.5 }); len(theirs) > 0 {
 		found = theirs
 	}
-	r, err := p.result(ctx, stage, found, g)
+	r, err := p.result(ctx, stage, found, g, "")
 	r.Title = g.Title
 	return r, err
 }
 
 // result picks the best of what was found, with sharp covers, and makes sure each is one of our own books.
-func (p *Pipeline) result(ctx context.Context, stage int, found []Candidate, g Guess) (Result, error) {
+func (p *Pipeline) result(ctx context.Context, stage int, found []Candidate, g Guess, isbn string) (Result, error) {
 	r := Result{Stage: stage, Candidates: []Candidate{}, Series: g.Series, SeriesNumber: g.SeriesNumber}
 	best := top(found, g.readings(), 5)
+	extraCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	link := make(chan string, 1)
+	if p.Amazon != nil && len(best) > 0 {
+		isbns := best[0].ISBNs
+		go func() { link <- p.Amazon.Link(extraCtx, isbn, isbns) }()
+	} else {
+		link <- ""
+	}
 	if p.Covers != nil {
-		coverCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		p.Covers.Sharpen(coverCtx, best)
-		cancel()
+		p.Covers.Sharpen(extraCtx, best)
+	}
+	buy := <-link
+	if len(best) > 0 {
+		best[0].Amazon = buy
 	}
 	for _, c := range best {
 		if c.BookID == 0 {

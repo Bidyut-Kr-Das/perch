@@ -140,7 +140,7 @@ func (f fakeSource) Search(context.Context, identify.Query) ([]identify.Candidat
 
 func TestCovers(t *testing.T) {
 	db := testdb.Pool(t)
-	h := api.Routes(api.Deps{Codes: []string{accessCode}, DB: db, Identify: &identify.Pipeline{Stored: store.Books{DB: db}, Sources: []identify.Source{
+	h := api.Routes(api.Deps{Codes: []string{accessCode}, DB: db, Identify: &identify.Pipeline{Amazon: &identify.Amazon{}, Stored: store.Books{DB: db}, Sources: []identify.Source{
 		fakeSource{{Title: "Queste", Authors: []string{"Angie Sage"}, CoverURL: "https://b"}},
 	}}})
 	secret := register(t, h)
@@ -151,6 +151,10 @@ func TestCovers(t *testing.T) {
 	var got []string
 	if code := call(t, h, "GET", fmt.Sprintf("/v1/books/%d/covers", id), secret, "", &got); code != 200 || fmt.Sprint(got) != "[https://a https://b]" {
 		t.Errorf("%d %v", code, got)
+	}
+	var link struct{ URL string }
+	if code := call(t, h, "GET", fmt.Sprintf("/v1/books/%d/amazon", id), secret, "", &link); code != 200 || link.URL != "" { // no ISBN, so nobody is asked
+		t.Errorf("amazon: %d %v", code, link)
 	}
 	if code := call(t, h, "GET", "/v1/books/999999/covers", secret, "", nil); code != 404 {
 		t.Errorf("no such book: %d", code)

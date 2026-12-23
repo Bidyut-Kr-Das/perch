@@ -29,7 +29,7 @@ func main() {
 	if cfg.GoogleBooksKey != "" { // without a key Google allows no searches at all
 		sources = append(sources, identify.GoogleBooks{Key: cfg.GoogleBooksKey})
 	}
-	books := &identify.Pipeline{Stored: store.Books{DB: db}, Sources: sources, Covers: &identify.AppleBooks{}}
+	books := &identify.Pipeline{Stored: store.Books{DB: db}, Sources: sources, Covers: &identify.AppleBooks{}, Amazon: &identify.Amazon{}}
 	if cfg.GeminiKey != "" { // without a key the phone is never asked for a photo
 		books.Reader = identify.Gemini{Key: cfg.GeminiKey}
 	}

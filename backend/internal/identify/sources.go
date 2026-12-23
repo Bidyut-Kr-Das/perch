@@ -27,7 +27,8 @@ type Candidate struct {
 	Genres        []string `json:"genres"`
 	Rating        float64  `json:"rating,omitempty"`
 	CoverURL      string   `json:"coverUrl,omitempty"`
-	ISBNs         []string `json:"-"` // ISBN-13, every known edition: thousands for a classic, so never sent to phones
+	Amazon        string   `json:"amazon,omitempty"` // where to buy it; only looked up for the best match
+	ISBNs         []string `json:"-"`                // ISBN-13, every known edition: thousands for a classic, so never sent to phones
 	GoogleBooksID string   `json:"-"`
 	OpenLibraryID string   `json:"-"`
 }

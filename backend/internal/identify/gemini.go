@@ -24,7 +24,8 @@ var geminiModels = []string{"gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "g
 const geminiTime = 11 * time.Second // for all models together
 
 const geminiPrompt = "This photo shows a book. Which book is it? Give the title and the author as they are printed, without subtitle or praise. " +
-	"Give the series and the number in it only when the cover says so. Leave empty what you cannot tell."
+	"Give the series and the number in it only when the cover says so. " +
+	"On the back of a book, other books by the author can be listed: those are not the answer. Leave empty what you cannot tell."
 
 func (g Gemini) Read(ctx context.Context, jpeg []byte) (Guess, error) {
 	type object = map[string]any

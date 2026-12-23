@@ -50,8 +50,17 @@ const (
 // What the sources return is saved here, so a phone only ever picks a book by id and cannot write book details.
 func (p *Pipeline) Identify(ctx context.Context, barcode string, blocks []Block) (Result, error) {
 	g := ReadCover(blocks)
-	stage, found, err := p.find(ctx, barcode, g)
-	log.Printf("identify: read title %q, author %q, series %q %s; stage %d, %d found", g.Title, g.Author, g.Series, g.SeriesNumber, stage, len(found))
+	isbn, ok := NormalizeISBN(barcode)
+	if !ok {
+		isbn, ok = printedISBN(blocks)
+	}
+	// The back names the author's other books, so its text would find one of those. Only the number and the photo count there.
+	back := ok || looksBack(blocks)
+	if back && p.Reader != nil {
+		g = Guess{Series: g.Series, SeriesNumber: g.SeriesNumber}
+	}
+	stage, found, err := p.find(ctx, isbn, g)
+	log.Printf("identify: isbn %q, back %t, read title %q, author %q, series %q %s; stage %d, %d found", isbn, back, g.Title, g.Author, g.Series, g.SeriesNumber, stage, len(found))
 	if err != nil {
 		return Result{}, err
 	}

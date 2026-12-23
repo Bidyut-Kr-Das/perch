@@ -195,3 +195,45 @@ func TestPipelineTriesTheSecondLine(t *testing.T) {
 		t.Fatalf("%+v %v", r, err)
 	}
 }
+
+// The back of Queste. It names the author's other books, and those must never be the answer.
+var backOfQueste = []Block{
+	{Text: "Septimus Heap is back in his fourth adventure", Top: .1, Height: .03},
+	{Text: "Also by Angie Sage", Top: .6, Height: .025},
+	{Text: "Physik", Top: .7, Height: .03},
+}
+
+func TestPipelineDoesNotTrustTheBackCover(t *testing.T) {
+	long := []Block{{Text: "Physik", Height: .03}, {Text: strings.Repeat("words about the story ", 20), Top: .3, Height: .02}}
+	for name, c := range map[string]struct {
+		barcode string
+		blocks  []Block
+	}{
+		"no barcode read":        {"", backOfQueste},
+		"a barcode nobody knows": {"9780747594147", []Block{{Text: "Physik", Height: .03}}},
+		"a page of text":         {"", long},
+	} {
+		physik := []Candidate{{Title: "Physik", Authors: []string{"Angie Sage"}}}
+		p := Pipeline{Stored: fakeStored{byTitle: physik}, Sources: []Source{&fakeSource{title: physik, text: physik}}, Reader: Gemini{}}
+		if r, err := p.Identify(context.Background(), c.barcode, c.blocks); err != nil || len(r.Candidates) != 0 || !r.Photo {
+			t.Errorf("%s: %+v %v", name, r, err)
+		}
+	}
+}
+
+// The number is printed next to the barcode, and can be read when the bars cannot.
+func TestPipelineReadsThePrintedISBN(t *testing.T) {
+	for _, line := range []string{"ISBN 978-0-7475-9414-7", "9 780747 594147", "ISBN 0 7475 9414 7", "UK £6.99 ISBN: 9780747594147 >"} {
+		p := Pipeline{Stored: fakeStored{}, Sources: []Source{&fakeSource{isbn: []Candidate{{Title: "Queste"}}}}, Reader: Gemini{}}
+		r, _ := p.Identify(context.Background(), "", append([]Block{{Text: line, Top: .9}}, backOfQueste...))
+		if r.Stage != 0 || len(r.Candidates) != 1 || !slices.Contains(r.Candidates[0].ISBNs, "9780747594147") {
+			t.Errorf("%s: %+v", line, r)
+		}
+	}
+}
+
+func TestPrintedISBNIsNotAPhoneNumber(t *testing.T) {
+	if n, ok := printedISBN([]Block{{Text: "Call 9000000008"}}); ok {
+		t.Error(n)
+	}
+}

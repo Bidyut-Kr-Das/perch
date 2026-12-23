@@ -37,8 +37,21 @@ var (
 	numbers    = map[string]string{"one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6",
 		"seven": "7", "eight": "8", "nine": "9", "ten": "10", "eleven": "11", "twelve": "12",
 		"i": "1", "ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6", "vii": "7", "viii": "8", "ix": "9", "x": "10", "xi": "11", "xii": "12"}
+	backText    = regexp.MustCompile(`(?i)\bisbn\b|\balso by\b`)
 	seriesStart = regexp.MustCompile(`(?i)^book\s+\w+\s+(?:of|in)\b`)
 )
+
+// looksBack: this is the back of a book. Fronts have far fewer words, even with praise on them.
+func looksBack(blocks []Block) bool {
+	words := 0
+	for _, b := range blocks {
+		words += len(strings.Fields(b.Text))
+		if backText.MatchString(b.Text) {
+			return true
+		}
+	}
+	return words > 60
+}
 
 // ReadCover takes the largest text as the title and the largest name-like text left over as the author.
 func ReadCover(blocks []Block) Guess {

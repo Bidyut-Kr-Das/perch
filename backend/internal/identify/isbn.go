@@ -1,6 +1,9 @@
 package identify
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 // NormalizeISBN turns any written form (hyphens, ISBN-10) into a checked ISBN-13, so one book has one number.
 func NormalizeISBN(s string) (string, bool) {
@@ -38,4 +41,19 @@ func check13(s string) string {
 		sum += int(r-'0') * (1 + 2*(i%2))
 	}
 	return string(rune('0' + (10-sum%10)%10))
+}
+
+var isbnLike = regexp.MustCompile(`\d[\d -]{8,}[\dXx]`)
+
+// printedISBN finds the number in the text next to a barcode. Ten digits could be a phone number, so those need the word.
+func printedISBN(blocks []Block) (string, bool) {
+	for _, b := range blocks {
+		named := strings.Contains(strings.ToUpper(b.Text), "ISBN")
+		for _, s := range isbnLike.FindAllString(b.Text, -1) {
+			if n, ok := NormalizeISBN(s); ok && (named || len(strings.NewReplacer("-", "", " ", "").Replace(s)) == 13) {
+				return n, true
+			}
+		}
+	}
+	return "", false
 }

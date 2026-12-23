@@ -125,6 +125,7 @@ private fun Main(data: VaultData) {
     var tab by remember { mutableIntStateOf(0) }
     var sheet by remember { mutableStateOf<SheetKind?>(null) }
     var scanning by remember { mutableStateOf(false) }
+    var choosing by remember { mutableStateOf(false) } // books for a series; their bar stands where the dock is
     var toast by remember { mutableStateOf<String?>(null) }
     var toastAction by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     val scope = rememberCoroutineScope()
@@ -142,11 +143,11 @@ private fun Main(data: VaultData) {
                 0 -> Home(data, open = { tab = it }, sheet = { sheet = it }, say = sayWith)
                 1 -> VaultScreen(data, sheet = { sheet = it })
                 2 -> TrackScreen(sheet = { sheet = it }, say = sayWith)
-                3 -> LibraryScreen(scan = { scanning = true }, sheet = { sheet = it })
+                3 -> LibraryScreen(scan = { scanning = true }, sheet = { sheet = it }, choosing = { choosing = it })
                 else -> SettingsScreen(sheet = { sheet = it }, say = say)
             }
         }
-        NavPill(tab, Modifier.align(Alignment.BottomCenter), onTab = { tab = it }, onAdd = {
+        if (!choosing) NavPill(tab, Modifier.align(Alignment.BottomCenter), onTab = { tab = it }, onAdd = {
             when (tab) { 1 -> sheet = SheetKind.LoginEdit(null); 3 -> scanning = true; else -> sheet = SheetKind.Add }
         })
         Toast(toast, toastAction?.let { (label, f) -> label to { f(); toast = null; toastAction = null } })

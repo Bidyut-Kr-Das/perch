@@ -36,6 +36,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -149,7 +150,7 @@ fun authorsOf(b: Book) = b.authors.take(2).joinToString(", ")
 fun seriesOf(series: String?, number: String?) = series?.let { if (number == null) it else "$it $number" }
 
 @Composable
-fun LibraryScreen(scan: () -> Unit, sheet: (SheetKind) -> Unit) {
+fun LibraryScreen(scan: () -> Unit, sheet: (SheetKind) -> Unit, choosing: (Boolean) -> Unit) {
     val lib = LocalContext.current.library
     val p = LocalP.current
     val d = lib.data
@@ -188,16 +189,17 @@ fun LibraryScreen(scan: () -> Unit, sheet: (SheetKind) -> Unit) {
     // Null: not choosing books for a series.
     var chosen by remember { mutableStateOf<Set<Long>?>(null) }
     BackHandler(chosen != null) { chosen = null }
+    DisposableEffect(chosen != null) { choosing(chosen != null); onDispose { choosing(false) } }
     fun toggle(books: List<Item>) {
         val ids = books.map { it.book.id }.toSet()
         val now = chosen.orEmpty()
-        chosen = if (now.containsAll(ids)) now - ids else now + ids
+        chosen = (if (now.containsAll(ids)) now - ids else now + ids).ifEmpty { null }
     }
     Box(Modifier.fillMaxSize()) {
     LazyVerticalGrid(
         GridCells.Fixed(3),
         Modifier.fillMaxSize().statusBarsPadding(),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = if (chosen == null) 110.dp else 190.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 110.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -217,15 +219,10 @@ fun LibraryScreen(scan: () -> Unit, sheet: (SheetKind) -> Unit) {
         }
         if (lib.needsCode) item("code", span = { GridItemSpan(3) }) { AccessCode(d.code.isNotEmpty(), lib::useCode) }
         val used = Status.entries.filter { s -> d.items.any { it.status == s } }
-        if (d.items.size > 1) item("filters", span = { GridItemSpan(3) }) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (used.size > 1) {
-                        Pick("All", filter == null) { filter = null }
-                        used.forEach { s -> Pick(s.label, filter == s) { filter = if (filter == s) null else s } }
-                    }
-                }
-                Pick("Select", chosen != null) { chosen = if (chosen == null) emptySet() else null }
+        if (used.size > 1) item("filters", span = { GridItemSpan(3) }) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Pick("All", filter == null) { filter = null }
+                used.forEach { s -> Pick(s.label, filter == s) { filter = if (filter == s) null else s } }
             }
         }
         if (filter == null && d.scans.isNotEmpty()) item("scans", span = { GridItemSpan(3) }) {
@@ -259,27 +256,30 @@ fun LibraryScreen(scan: () -> Unit, sheet: (SheetKind) -> Unit) {
         }
     }
     chosen?.let { ids ->
-        // Above the dock.
+        // In the dock's place, and shaped like it.
         Row(
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 14.dp, end = 14.dp, bottom = 84.dp).fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp)).background(p.raised).padding(start = 18.dp, top = 8.dp, end = 8.dp, bottom = 8.dp),
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 18.dp).clip(RoundedCornerShape(99.dp)).background(p.raised).padding(5.dp).height(44.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            T(if (ids.isEmpty()) "Tap the books" else "${ids.size} selected", Modifier.weight(1f), weight = 600, lines = 1)
-            Button("Make series", Modifier.width(140.dp), enabled = ids.size > 1) { chosen = null; sheet(SheetKind.MakeSeries(ids)) }
+            Box(Modifier.press({ chosen = null }).size(44.dp).semantics { contentDescription = "Close"; role = Role.Button }, contentAlignment = Alignment.Center) { T("×", size = 24.sp, color = p.muted) }
+            T("${ids.size} selected", Modifier.padding(start = 4.dp, end = 18.dp), weight = 600, lines = 1)
+            if (ids.size > 1) Box(
+                Modifier.press({ chosen = null; sheet(SheetKind.MakeSeries(ids)) }).fillMaxHeight().clip(RoundedCornerShape(99.dp)).background(p.fg).padding(horizontal = 20.dp).semantics { role = Role.Button },
+                contentAlignment = Alignment.Center,
+            ) { T("Make series", weight = 600, color = p.onFg, lines = 1) }
         }
     }
     }
 }
 
-/** A ring on every book while choosing; the chosen ones show their place, which becomes their number. */
+/** A ring on every book while choosing, filled on the chosen ones. */
 @Composable
 private fun Mark(chosen: Set<Long>?, books: List<Item>, modifier: Modifier) {
     if (chosen == null) return
     val on = books.all { it.book.id in chosen }
     Box(modifier.padding(6.dp).size(24.dp).clip(CircleShape).background(if (on) Amber else Color.Black.copy(alpha = 0.5f)).border(2.dp, if (on) Amber else Color.White, CircleShape)
         .semantics { contentDescription = if (on) "Selected" else "Not selected" }, contentAlignment = Alignment.Center) {
-        if (on) T("${chosen.indexOf(books.first().book.id) + 1}", size = 14.sp, weight = 700, color = Color.Black)
+        if (on) T("✓", size = 14.sp, weight = 700, color = Color.Black)
     }
 }
 

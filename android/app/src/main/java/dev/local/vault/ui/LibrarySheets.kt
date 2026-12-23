@@ -7,10 +7,13 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,29 +39,39 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import dev.local.vault.library
 import dev.local.vault.library.Block
 import dev.local.vault.library.Book
@@ -66,7 +79,7 @@ import dev.local.vault.library.Item
 import dev.local.vault.library.Match
 import dev.local.vault.library.Status
 import dev.local.vault.library.inOrder
-import dev.local.vault.library.numbered
+import dev.local.vault.library.numbers
 import java.io.IOException
 import java.time.LocalDate
 import kotlin.math.roundToInt
@@ -267,7 +280,7 @@ fun SeriesSheet(name: String, sheet: (SheetKind) -> Unit, close: () -> Unit, say
                             Column(Modifier.press({ sheet(SheetKind.BookPage(i.book.id)) })) {
                                 BoxWithConstraints { Cover(i.art, maxWidth) }
                                 Gap(6)
-                                T(listOfNotNull(i.seriesNumber, i.book.title).joinToString(". "), size = 13.sp, weight = 600, lines = 1)
+                                T(i.book.title, size = 13.sp, weight = 600, lines = 1)
                                 T(i.status.label, size = 12.sp, color = p.muted, lines = 1)
                             }
                         }
@@ -287,35 +300,83 @@ fun SeriesSheet(name: String, sheet: (SheetKind) -> Unit, close: () -> Unit, say
     }
 }
 
-/** One name for the chosen books, and a number for each. */
+/** One name for the chosen books, in the order you drag them to. */
 @Composable
 fun MakeSeriesSheet(ids: Set<Long>, close: () -> Unit, say: Say) {
     val lib = LocalContext.current.library
-    val books = remember { ids.mapNotNull { id -> lib.data.items.firstOrNull { it.book.id == id } }.numbered() }
+    val books = remember {
+        ids.mapNotNull { id -> lib.data.items.firstOrNull { it.book.id == id } }.sortedBy { it.seriesNumber?.toFloatOrNull() ?: Float.MAX_VALUE }.toMutableStateList()
+    }
     var name by remember {
-        val known = books.mapNotNull { it.first.series }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key.orEmpty()
+        val known = books.mapNotNull { it.series }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key.orEmpty()
         mutableStateOf(TextFieldValue(known, TextRange(known.length)))
     }
-    val numbers = remember { books.map { mutableStateOf(TextFieldValue(it.second)) } }
     Column(Modifier.heightIn(max = 640.dp)) {
         T("Series", size = 24.sp, weight = 700)
         Gap(14)
         Field(name, { if (it.text.length <= 100) name = it }, "Name")
         Gap(14)
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            books.forEachIndexed { n, (i, _) ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Cover(i.art, 36.dp)
-                    T(i.book.title, Modifier.weight(1f).padding(horizontal = 12.dp), weight = 500, lines = 2)
-                    Field(numbers[n].value, { if (it.text.length <= 10) numbers[n].value = it }, "No.", Modifier.width(76.dp))
-                }
-            }
-        }
+        Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { Reorder(books) }
         Gap(14)
         Button("Save", Modifier.fillMaxWidth(), enabled = name.text.isNotBlank()) {
-            lib.edit { d -> d.makeSeries(name.text, books.mapIndexed { n, (i, _) -> i.book.id to numbers[n].value.text }.toMap()) }
+            lib.edit { d -> d.makeSeries(name.text, books.numbers()) }
             close()
             say("Saved", null)
+        }
+    }
+}
+
+/**
+ * Books you put in order by dragging: at once by the handle, or anywhere after a long press.
+ * shortcut: the list does not scroll by itself at its edge, so a book moves about seven places in one drag.
+ */
+@Composable
+private fun Reorder(books: SnapshotStateList<Item>) {
+    val p = LocalP.current
+    val haptic = LocalHapticFeedback.current
+    val step = with(LocalDensity.current) { 68.dp.toPx() }
+    var held by remember { mutableStateOf<Long?>(null) }
+    var pull by remember { mutableFloatStateOf(0f) }
+    fun move(id: Long, by: Int): Boolean {
+        val at = books.indexOfFirst { it.book.id == id }
+        if (at + by !in books.indices) return false
+        books.add(at + by, books.removeAt(at))
+        return true
+    }
+    fun drag(id: Long, by: Float) {
+        pull += by
+        while (pull > step / 2 && move(id, 1)) { pull -= step; haptic.performHapticFeedback(HapticFeedbackType.SegmentTick) }
+        while (pull < -step / 2 && move(id, -1)) { pull += step; haptic.performHapticFeedback(HapticFeedbackType.SegmentTick) }
+        // Past the first and the last place it only gives a little.
+        pull = pull.coerceIn(-step * 0.6f, step * 0.6f)
+    }
+    Box(Modifier.fillMaxWidth().height(68.dp * books.size)) {
+        books.sortedBy { it.book.id }.forEach { i ->
+            val id = i.book.id
+            key(id) {
+                val mine = held == id
+                val y by animateFloatAsState(books.indexOf(i) * step + if (mine) pull else 0f, if (mine) snap() else calm(), label = "place")
+                val start = { _: Offset -> held = id; pull = 0f; haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
+                val end = { held = null }
+                Row(
+                    Modifier.zIndex(if (mine) 1f else 0f).graphicsLayer { translationY = y }.fillMaxWidth().height(64.dp)
+                        .clip(RoundedCornerShape(10.dp)).background(if (mine) p.raised else p.tile)
+                        .pointerInput(id) { detectDragGesturesAfterLongPress(start, end, end) { c, d -> c.consume(); drag(id, d.y) } }
+                        .semantics {
+                            customActions = listOf(CustomAccessibilityAction("Move up") { move(id, -1) }, CustomAccessibilityAction("Move down") { move(id, 1) })
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Spacer(Modifier.width(6.dp))
+                    Cover(i.art, 36.dp)
+                    T(i.book.title, Modifier.weight(1f).padding(horizontal = 12.dp), weight = 500, lines = 2)
+                    Box(
+                        Modifier.size(52.dp).pointerInput(id) { detectVerticalDragGestures(start, end, end) { c, d -> c.consume(); drag(id, d) } }
+                            .semantics { contentDescription = "Drag ${i.book.title}" },
+                        contentAlignment = Alignment.Center,
+                    ) { GlyphIcon(Glyph.GRIP, p.muted, size = 22.dp) }
+                }
+            }
         }
     }
 }

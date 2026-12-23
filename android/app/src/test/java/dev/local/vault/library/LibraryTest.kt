@@ -125,9 +125,11 @@ class LibraryTest {
             item(id).copy(book = book(id).copy(published = year), series = series, seriesNumber = number)
         val d = lib(part(3, "2007"), part(9, "1999"), part(1, "2005-03-01"), part(2, "2006"))
         val books = d.items.filter { it.book.id != 9L }
-        // As they were chosen: the dates are of the editions, not of the stories. A number that is already there stays.
-        assertEquals(listOf(3L to "1", 1L to "2", 2L to "3"), books.numbered().map { (i, n) -> i.book.id to n })
-        assertEquals(listOf(8L to "1", 7L to "2"), listOf(part(8, "2001"), part(7, "2000", "2")).numbered().map { (i, n) -> i.book.id to n })
+        // Numbered as they stand. Numbers that already agree with that order stay: these are volumes 2 and 5.
+        assertEquals(mapOf(3L to "1", 1L to "2", 2L to "3"), books.numbers())
+        assertEquals(mapOf(8L to "2", 7L to "5"), listOf(part(8, "2001", "2"), part(7, "2000", "5")).numbers())
+        assertEquals(mapOf(7L to "1", 8L to "2"), listOf(part(7, "2000", "5"), part(8, "2001", "2")).numbers())
+        assertEquals(mapOf(7L to "1", 8L to "2"), listOf(part(7, "2000", "2"), part(8, "2001")).numbers())
 
         val made = d.makeSeries(" Septimus Heap ", mapOf(1L to "1", 2L to "2", 3L to " "))
         assertEquals(listOf("Septimus Heap", null, true), made.of(3).let { listOf(it.series, it.seriesNumber, it.dirty) })

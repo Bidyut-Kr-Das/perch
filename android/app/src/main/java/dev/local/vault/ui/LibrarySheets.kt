@@ -257,10 +257,13 @@ private fun Progress(page: Int, pages: Int, set: (Int) -> Unit) {
     }
 }
 
-/** Opens an Amazon page in the Amazon app (the Indian or the international one), else in the browser. */
+/**
+ * Opens an Amazon page in the Amazon app, else in the browser. The app takes its https links too,
+ * but sends those of a book on to the browser; the ones with its own scheme it keeps.
+ */
 private fun Context.visit(url: String) {
-    for (app in listOf("in.amazon.mShop.android.shopping", "com.amazon.mShop.android.shopping", null)) try {
-        return startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(app))
+    for (link in listOf(url.replaceFirst("https", "com.amazon.mobile.shopping.web"), url)) try {
+        return startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
     } catch (e: ActivityNotFoundException) { }
     Toast.makeText(this, "No browser", Toast.LENGTH_LONG).show()
 }

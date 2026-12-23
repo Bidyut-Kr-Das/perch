@@ -257,9 +257,12 @@ private fun Progress(page: Int, pages: Int, set: (Int) -> Unit) {
     }
 }
 
-/** Opens a web page, or the app that belongs to it. */
+/** Opens an Amazon page in the Amazon app (the Indian or the international one), else in the browser. */
 private fun Context.visit(url: String) {
-    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (e: ActivityNotFoundException) { Toast.makeText(this, "No browser", Toast.LENGTH_LONG).show() }
+    for (app in listOf("in.amazon.mShop.android.shopping", "com.amazon.mShop.android.shopping", null)) try {
+        return startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(app))
+    } catch (e: ActivityNotFoundException) { }
+    Toast.makeText(this, "No browser", Toast.LENGTH_LONG).show()
 }
 
 /** The books of one series, in order. */

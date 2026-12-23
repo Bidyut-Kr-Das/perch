@@ -11,11 +11,14 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import com.google.android.gms.common.moduleinstall.ModuleInstall
+import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
@@ -41,8 +44,13 @@ fun GalleryHost(content: @Composable () -> Unit) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { photos ->
         photos.forEach { reader.execute { read(app, it) } }
     }
+    // Play Services downloads the readers once. Asking at the start has them ready before the first scan; until then a scan sends its photo.
+    LaunchedEffect(Unit) { ModuleInstall.getClient(app).installModules(ModuleInstallRequest.newBuilder().addApi(textReader()).addApi(codeReader()).build()) }
     CompositionLocalProvider(LocalGallery provides { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, content = content)
 }
+
+fun textReader() = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+fun codeReader() = BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_EAN_13).build())
 
 private val reader = Executors.newSingleThreadExecutor()
 
@@ -59,10 +67,8 @@ private fun read(ctx: Context, photo: Uri) {
         return
     }
     // When reading fails the photo itself is still there to look at.
-    val text = runCatching { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).use { Tasks.await(it.process(InputImage.fromBitmap(picture, 0))) } }.getOrNull()
-    val codes = runCatching {
-        BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_EAN_13).build()).use { Tasks.await(it.process(InputImage.fromBitmap(picture, 0))) }
-    }.getOrNull().orEmpty()
+    val text = runCatching { textReader().use { Tasks.await(it.process(InputImage.fromBitmap(picture, 0))) } }.getOrNull()
+    val codes = runCatching { codeReader().use { Tasks.await(it.process(InputImage.fromBitmap(picture, 0))) } }.getOrNull().orEmpty()
     val (_, blocks) = readCover(null, text, picture.width.toFloat(), picture.height.toFloat())
     ctx.library.queue(Scan(UUID.randomUUID().toString(), codes.firstNotNullOfOrNull(::isbn), blocks, System.currentTimeMillis()), picture.small())
 }

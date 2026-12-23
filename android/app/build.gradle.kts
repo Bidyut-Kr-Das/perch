@@ -87,6 +87,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.bouncycastle.prov)
     // Scanning covers: the camera, and Google's on-device readers for text, barcodes and "where is the thing".
+    // The text and barcode readers live in Google Play Services, which saves about 28 MB; "where is the thing" comes only bundled.
     implementation(libs.camera.camera2)
     implementation(libs.camera.view)
     implementation(libs.camera.mlkit.vision)

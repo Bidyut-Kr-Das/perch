@@ -86,14 +86,9 @@ import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
-import com.google.mlkit.vision.barcode.BarcodeScannerOptions
-import com.google.mlkit.vision.barcode.BarcodeScanning
-import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.objects.ObjectDetection
 import com.google.mlkit.vision.objects.defaults.ObjectDetectorOptions
 import com.google.mlkit.vision.text.Text
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import dev.local.vault.library
 import dev.local.vault.library.Block
 import dev.local.vault.library.Frame
@@ -214,8 +209,8 @@ private fun BoxScope.Scanner(close: () -> Unit) {
     val controller = remember { LifecycleCameraController(ctx) }
     DisposableEffect(Unit) {
         val main = ContextCompat.getMainExecutor(ctx)
-        val text = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        val codes = BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_EAN_13).build())
+        val text = textReader()
+        val codes = codeReader()
         val things = ObjectDetection.getClient(ObjectDetectorOptions.Builder().setDetectorMode(ObjectDetectorOptions.STREAM_MODE).build())
         controller.setEnabledUseCases(CameraController.IMAGE_ANALYSIS)
         controller.imageAnalysisResolutionSelector = ResolutionSelector.Builder()

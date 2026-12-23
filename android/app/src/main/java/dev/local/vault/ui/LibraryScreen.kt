@@ -1,5 +1,6 @@
 package dev.local.vault.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -19,6 +20,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -30,6 +33,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -64,6 +68,7 @@ import dev.local.vault.library.Book
 import dev.local.vault.library.Item
 import dev.local.vault.library.Scan
 import dev.local.vault.library.Status
+import dev.local.vault.library.stacks
 import dev.local.vault.net.Covers
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -106,7 +111,7 @@ fun CoverChoices(bookId: Long, chosen: String, pick: (String) -> Unit) {
     val px = with(LocalDensity.current) { 72.dp.roundToPx() }
     var urls by remember(bookId) { mutableStateOf<List<String>?>(null) }
     var offline by remember(bookId) { mutableStateOf(false) }
-    LaunchedEffect(bookId) { try { urls = withContext(Dispatchers.IO) { lib.covers(bookId) } } catch (e: IOException) { offline = true } }
+    LaunchedEffect(bookId) { try { urls = withContext(Dispatchers.IO) { lib.ask { it.covers(bookId) } } } catch (e: IOException) { offline = true } }
     val found = urls
     if (offline || found != null && found.size < 2) { T(if (offline) "No connection" else "No other covers", size = 14.sp, color = p.muted); return }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -178,7 +183,17 @@ fun LibraryScreen(scan: () -> Unit, sheet: (SheetKind) -> Unit) {
     }
 
     val reading = d.items.filter { it.status == Status.READING }
-    val grid = when (filter) { null -> d.items.filter { it.status != Status.READING }; else -> d.items.filter { it.status == filter } }
+    // Without a filter the books being read are at the top; in the grid they only show as part of a series.
+    val grid = when (filter) { null -> d.items.stacks().filter { s -> s.any { it.status != Status.READING } }; else -> d.items.filter { it.status == filter }.stacks() }
+    // Null: not choosing books for a series.
+    var chosen by remember { mutableStateOf<Set<Long>?>(null) }
+    BackHandler(chosen != null) { chosen = null }
+    fun toggle(books: List<Item>) {
+        val ids = books.map { it.book.id }.toSet()
+        val now = chosen.orEmpty()
+        chosen = if (now.containsAll(ids)) now - ids else now + ids
+    }
+    Box(Modifier.fillMaxSize()) {
     LazyVerticalGrid(
         GridCells.Fixed(3),
         Modifier.fillMaxSize().statusBarsPadding(),
@@ -202,10 +217,13 @@ fun LibraryScreen(scan: () -> Unit, sheet: (SheetKind) -> Unit) {
         }
         if (lib.needsCode) item("code", span = { GridItemSpan(3) }) { AccessCode(d.code.isNotEmpty(), lib::useCode) }
         val used = Status.entries.filter { s -> d.items.any { it.status == s } }
-        if (used.size > 1) item("filters", span = { GridItemSpan(3) }) {
+        if (d.items.size > 1) item("filters", span = { GridItemSpan(3) }) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Pick("All", filter == null) { filter = null }
-                used.forEach { s -> Pick(s.label, filter == s) { filter = if (filter == s) null else s } }
+                if (used.size > 1) {
+                    Pick("All", filter == null) { filter = null }
+                    used.forEach { s -> Pick(s.label, filter == s) { filter = if (filter == s) null else s } }
+                }
+                Pick("Select", chosen != null) { chosen = if (chosen == null) emptySet() else null }
             }
         }
         if (filter == null && d.scans.isNotEmpty()) item("scans", span = { GridItemSpan(3) }) {
@@ -214,16 +232,52 @@ fun LibraryScreen(scan: () -> Unit, sheet: (SheetKind) -> Unit) {
             }
         }
         if (filter == null && reading.isNotEmpty()) item("reading", span = { GridItemSpan(3) }) {
-            Reading(reading, Modifier.animateItem()) { sheet(SheetKind.BookPage(it)) }
+            Reading(reading, chosen, Modifier.animateItem(), hold = { toggle(listOf(it)) }) { if (chosen != null) toggle(listOf(it)) else sheet(SheetKind.BookPage(it.book.id)) }
         }
-        items(grid, key = { it.book.id }) { i ->
-            Column(Modifier.animateItem().press({ sheet(SheetKind.BookPage(i.book.id)) })) {
-                androidx.compose.foundation.layout.BoxWithConstraints { Cover(i.art, maxWidth) }
+        items(grid, key = { it.first().book.id }) { s ->
+            val i = s.first()
+            val open = { sheet(if (s.size > 1) SheetKind.Series(i.series!!.trim()) else SheetKind.BookPage(i.book.id)) }
+            Column(Modifier.animateItem().press({ if (chosen != null) toggle(s) else open() }, { toggle(s) })) {
+                androidx.compose.foundation.layout.BoxWithConstraints {
+                    val w = maxWidth
+                    if (s.size == 1) Cover(i.art, w)
+                    // The first book in front, the next ones looking out behind it.
+                    else Box(Modifier.width(w).aspectRatio(2f / 3f)) {
+                        for (n in minOf(2, s.size - 1) downTo 0) Cover(
+                            s[n].art, w * 0.86f,
+                            Modifier.align(Alignment.BottomStart).offset(w * 0.07f * n, w * -0.105f * n).graphicsLayer { alpha = 1f - 0.3f * n },
+                        )
+                    }
+                    Mark(chosen, s, Modifier.align(Alignment.TopEnd))
+                }
                 Gap(6)
-                T(i.book.title, size = 13.sp, weight = 600, lines = 1)
-                T(authorsOf(i.book), size = 12.sp, color = p.muted, lines = 1)
+                T(if (s.size > 1) i.series!!.trim() else i.book.title, size = 13.sp, weight = 600, lines = 1)
+                T(if (s.size > 1) "${s.size} books" else authorsOf(i.book), size = 12.sp, color = p.muted, lines = 1)
             }
         }
+    }
+    chosen?.let { ids ->
+        // Above the dock.
+        Row(
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 14.dp, end = 14.dp, bottom = 84.dp).fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp)).background(p.raised).padding(start = 18.dp, top = 8.dp, end = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            T(if (ids.isEmpty()) "Tap the books" else "${ids.size} selected", Modifier.weight(1f), weight = 600, lines = 1)
+            Button("Make series", Modifier.width(140.dp), enabled = ids.size > 1) { chosen = null; sheet(SheetKind.MakeSeries(ids)) }
+        }
+    }
+    }
+}
+
+/** A ring on every book while choosing, filled on the chosen ones. */
+@Composable
+private fun Mark(chosen: Set<Long>?, books: List<Item>, modifier: Modifier) {
+    if (chosen == null) return
+    val on = books.all { it.book.id in chosen }
+    Box(modifier.padding(6.dp).size(24.dp).clip(CircleShape).background(if (on) Amber else Color.Black.copy(alpha = 0.5f)).border(2.dp, if (on) Amber else Color.White, CircleShape)
+        .semantics { contentDescription = if (on) "Selected" else "Not selected" }, contentAlignment = Alignment.Center) {
+        if (on) T("✓", size = 14.sp, weight = 700, color = Color.Black)
     }
 }
 
@@ -253,15 +307,15 @@ private fun AccessCode(refused: Boolean, use: (String) -> Unit) {
 
 /** What you are reading now, one card each; swipe between them. */
 @Composable
-private fun Reading(items: List<Item>, modifier: Modifier, open: (Long) -> Unit) {
+private fun Reading(items: List<Item>, chosen: Set<Long>?, modifier: Modifier, hold: (Item) -> Unit, open: (Item) -> Unit) {
     val p = LocalP.current
     val pager = rememberPagerState { items.size }
     Column(modifier) {
         HorizontalPager(pager, pageSpacing = 8.dp, key = { items[it].book.id }) { n ->
             val i = items[n]
-            Tile(Modifier.fillMaxWidth(), onClick = { open(i.book.id) }, padding = 14.dp) {
+            Tile(Modifier.fillMaxWidth(), onClick = { open(i) }, onLongClick = { hold(i) }, padding = 14.dp) {
                 Row(Modifier.height(102.dp)) {
-                    Cover(i.art, 68.dp)
+                    Box { Cover(i.art, 68.dp); Mark(chosen, listOf(i), Modifier.align(Alignment.TopEnd)) }
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         T(i.book.title, size = 17.sp, weight = 600, lines = 2)

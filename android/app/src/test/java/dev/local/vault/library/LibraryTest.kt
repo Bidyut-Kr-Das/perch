@@ -120,6 +120,36 @@ class LibraryTest {
     }
 
     @Test
+    fun severalBooksBecomeASeries() {
+        fun part(id: Long, year: String, number: String? = null, series: String? = null) =
+            item(id).copy(book = book(id).copy(published = year), series = series, seriesNumber = number)
+        val d = lib(part(3, "2007"), part(9, "1999"), part(1, "2005-03-01"), part(2, "2006"))
+        val books = d.items.filter { it.book.id != 9L }
+        // The oldest first; a number that is already there stays.
+        assertEquals(listOf(1L to "1", 2L to "2", 3L to "3"), books.numbered().map { (i, n) -> i.book.id to n })
+        assertEquals(listOf(8L to "1", 7L to "2"), listOf(part(8, "2001"), part(7, "2000", "2")).numbered().map { (i, n) -> i.book.id to n })
+
+        val made = d.makeSeries(" Septimus Heap ", mapOf(1L to "1", 2L to "2", 3L to " "))
+        assertEquals(listOf("Septimus Heap", null, true), made.of(3).let { listOf(it.series, it.seriesNumber, it.dirty) })
+        assertNull(made.of(9).series)
+        // One stack where the first of them was, in reading order; unnumbered books last.
+        assertEquals(listOf(listOf(1L, 2L, 3L), listOf(9L)), made.items.stacks().map { s -> s.map { it.book.id } })
+        assertEquals(4, made.makeSeries("", mapOf(1L to "", 2L to "", 3L to "")).items.stacks().size)
+    }
+
+    @Test
+    fun theAmazonLinkStaysOnThePhone() {
+        val found = book(1).copy(amazon = "https://www.amazon.in/dp/0747594147")
+        val added = lib().add(found, Status.WANT, null, null, today)
+        assertEquals(found.amazon, added.items.single().amazon)
+        // The server's list does not carry it.
+        val synced = added.sent(added.items.single(), 10).merge(listOf(item(1)))
+        assertEquals(found.amazon, synced.items.single().amazon)
+        assertEquals(found.amazon, LibraryJson.decode(LibraryJson.encode(synced)).items.single().amazon)
+        assertEquals("https://www.amazon.in/s?i=stripbooks&k=Book+1+Someone", book(1).amazonSearch)
+    }
+
+    @Test
     fun accessCode() {
         val d = lib(item(1)).withCode(" code-of-\u200bann\n")
         assertEquals("code-of-ann", d.code)

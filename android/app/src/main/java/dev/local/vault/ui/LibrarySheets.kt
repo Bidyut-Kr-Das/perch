@@ -1,5 +1,10 @@
 package dev.local.vault.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
@@ -9,6 +14,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -59,6 +65,8 @@ import dev.local.vault.library.Book
 import dev.local.vault.library.Item
 import dev.local.vault.library.Match
 import dev.local.vault.library.Status
+import dev.local.vault.library.inOrder
+import dev.local.vault.library.numbered
 import java.io.IOException
 import java.time.LocalDate
 import kotlin.math.roundToInt
@@ -139,7 +147,17 @@ fun BookSheet(bookId: Long, close: () -> Unit, say: Say) {
                 }
             }
         }
-        Gap(14)
+        val ctx = LocalContext.current
+        // A book that came without its Amazon page: found while you look at it.
+        LaunchedEffect(bookId) {
+            if (i.amazon == null) try {
+                val url = withContext(Dispatchers.IO) { lib.ask { it.amazon(bookId) } }
+                if (url.isNotEmpty()) lib.edit { d -> d.update(bookId) { it.copy(amazon = url) } }
+            } catch (e: IOException) { }
+        }
+        Gap(18)
+        Button("Buy on Amazon", Modifier.fillMaxWidth(), quiet = true) { ctx.visit(i.amazon ?: b.amazonSearch) }
+        Gap(8)
         T(if (advanced) "Less" else "Advanced", Modifier.press({ advanced = !advanced }).padding(vertical = 8.dp), size = 14.sp, color = p.muted, weight = 500)
         if (advanced) Advanced(i, ::edit) {
             close()
@@ -226,6 +244,82 @@ private fun Progress(page: Int, pages: Int, set: (Int) -> Unit) {
     }
 }
 
+/** Opens a web page, or the app that belongs to it. */
+private fun Context.visit(url: String) {
+    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (e: ActivityNotFoundException) { Toast.makeText(this, "No browser", Toast.LENGTH_LONG).show() }
+}
+
+/** The books of one series, in order. */
+@Composable
+fun SeriesSheet(name: String, sheet: (SheetKind) -> Unit, close: () -> Unit, say: Say) {
+    val lib = LocalContext.current.library
+    val p = LocalP.current
+    val books = lib.data.items.filter { it.series?.trim().equals(name, ignoreCase = true) }.inOrder()
+    if (books.isEmpty()) { LaunchedEffect(Unit) { close() }; return }
+    Column(Modifier.heightIn(max = 640.dp).verticalScroll(rememberScrollState())) {
+        T(name, size = 24.sp, weight = 700, lines = 2)
+        Gap(16)
+        books.chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                repeat(3) { n ->
+                    Column(Modifier.weight(1f)) {
+                        row.getOrNull(n)?.let { i ->
+                            Column(Modifier.press({ sheet(SheetKind.BookPage(i.book.id)) })) {
+                                BoxWithConstraints { Cover(i.art, maxWidth) }
+                                Gap(6)
+                                T(listOfNotNull(i.seriesNumber, i.book.title).joinToString(". "), size = 13.sp, weight = 600, lines = 1)
+                                T(i.status.label, size = 12.sp, color = p.muted, lines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+            Gap(16)
+        }
+        Row2 {
+            Button("Edit", Modifier.weight(1f), quiet = true) { sheet(SheetKind.MakeSeries(books.map { it.book.id }.toSet())) }
+            Button("Ungroup", Modifier.weight(1f), quiet = true) {
+                close()
+                lib.edit { d -> d.makeSeries("", books.associate { it.book.id to "" }) }
+                say("Ungrouped $name", "Undo" to { lib.edit { d -> d.makeSeries(name, books.associate { it.book.id to it.seriesNumber.orEmpty() }) } })
+            }
+        }
+    }
+}
+
+/** One name for the chosen books, and a number for each. */
+@Composable
+fun MakeSeriesSheet(ids: Set<Long>, close: () -> Unit, say: Say) {
+    val lib = LocalContext.current.library
+    val books = remember { lib.data.items.filter { it.book.id in ids }.numbered() }
+    var name by remember {
+        val known = books.mapNotNull { it.first.series }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key.orEmpty()
+        mutableStateOf(TextFieldValue(known, TextRange(known.length)))
+    }
+    val numbers = remember { books.map { mutableStateOf(TextFieldValue(it.second)) } }
+    Column(Modifier.heightIn(max = 640.dp)) {
+        T("Series", size = 24.sp, weight = 700)
+        Gap(14)
+        Field(name, { if (it.text.length <= 100) name = it }, "Name")
+        Gap(14)
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            books.forEachIndexed { n, (i, _) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Cover(i.art, 36.dp)
+                    T(i.book.title, Modifier.weight(1f).padding(horizontal = 12.dp), weight = 500, lines = 2)
+                    Field(numbers[n].value, { if (it.text.length <= 10) numbers[n].value = it }, "No.", Modifier.width(76.dp))
+                }
+            }
+        }
+        Gap(14)
+        Button("Save", Modifier.fillMaxWidth(), enabled = name.text.isNotBlank()) {
+            lib.edit { d -> d.makeSeries(name.text, books.mapIndexed { n, (i, _) -> i.book.id to numbers[n].value.text }.toMap()) }
+            close()
+            say("Saved", null)
+        }
+    }
+}
+
 /** A queued scan: add it, look for it by title, or drop it. Then the [next] one that is ready, as several photos can be picked at once. */
 @Composable
 fun ConfirmSheet(scanId: String, next: (String) -> Unit, close: () -> Unit, say: Say) {
@@ -264,7 +358,8 @@ fun ConfirmSheet(scanId: String, next: (String) -> Unit, close: () -> Unit, say:
  */
 @Composable
 fun MatchCard(m: Match, photo: ImageBitmap? = null, add: (Book, Status, String?) -> Unit) {
-    val lib = LocalContext.current.library
+    val ctx = LocalContext.current
+    val lib = ctx.library
     val p = LocalP.current
     val scope = rememberCoroutineScope()
     val pager = rememberPagerState { m.books.size }
@@ -292,6 +387,7 @@ fun MatchCard(m: Match, photo: ImageBitmap? = null, add: (Book, Status, String?)
     Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
         if (m.books.size > 1) T("Not this one?", Modifier.press({ scope.launch { pager.animateScrollToPage((pager.currentPage + 1) % m.books.size, animationSpec = calm()) } }).padding(vertical = 6.dp),
             size = 14.sp, color = p.muted, weight = 500)
+        T("Amazon", Modifier.press({ ctx.visit(b.amazon.ifEmpty { b.amazonSearch }) }).padding(vertical = 6.dp), size = 14.sp, color = p.muted, weight = 500)
         T("Other cover", Modifier.press({ picking = !picking }).padding(vertical = 6.dp), size = 14.sp, color = p.muted, weight = 500)
     }
     if (picking) { Gap(6); CoverChoices(b.id, cover ?: b.coverUrl) { url -> cover = url.takeIf { it != b.coverUrl } } }

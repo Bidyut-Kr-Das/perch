@@ -70,6 +70,8 @@ sealed interface SheetKind {
     data object Paid : SheetKind
     data class BookPage(val bookId: Long) : SheetKind
     data class Confirm(val scanId: String) : SheetKind
+    data class Series(val name: String) : SheetKind
+    data class MakeSeries(val books: Set<Long>) : SheetKind
     data class BalanceAction(val id: String) : SheetKind
     data class Renew(val id: String) : SheetKind
     data class Month(val ym: java.time.YearMonth) : SheetKind
@@ -165,6 +167,8 @@ private fun Main(data: VaultData) {
             is SheetKind.Confirm -> Sheet({ sheet = null }) {
                 key(s.scanId) { ConfirmSheet(s.scanId, next = { sheet = SheetKind.Confirm(it) }, close = { sheet = null }, say = sayWith) }
             }
+            is SheetKind.Series -> Sheet({ sheet = null }) { SeriesSheet(s.name, sheet = { sheet = it }, close = { sheet = null }, say = sayWith) }
+            is SheetKind.MakeSeries -> Sheet({ sheet = null }) { MakeSeriesSheet(s.books, close = { sheet = null }, say = sayWith) }
             SheetKind.Paid -> Sheet({ sheet = null }) { PaidSheet(say = sayWith) }
             is SheetKind.BalanceAction -> (repo.track.cards.firstOrNull { it.id == s.id } as? BalanceCard)?.let { c ->
                 Sheet({ sheet = null }) { BalanceActionSheet(c, close = { sheet = null }, say = sayWith) }

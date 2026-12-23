@@ -2,6 +2,7 @@ package dev.local.vault.library
 
 import dev.local.vault.net.Refused
 import java.io.IOException
+import java.net.URLEncoder
 import java.time.LocalDate
 import org.json.JSONArray
 import org.json.JSONObject
@@ -18,7 +19,11 @@ data class Book(
     val genres: List<String> = emptyList(),
     val rating: Double = 0.0,
     val coverUrl: String = "",
-)
+    val amazon: String = "", // only right after a search
+) {
+    /** For when the exact page is not known. */
+    val amazonSearch get() = "https://www.amazon.in/s?i=stripbooks&k=" + URLEncoder.encode("$title ${authors.firstOrNull().orEmpty()}".trim(), "UTF-8")
+}
 
 enum class Status(val label: String) {
     WANT("Want to read"), READING("Reading"), READ("Read"), ON_HOLD("On hold"), DROPPED("Dropped");
@@ -40,6 +45,8 @@ data class Item(
     val dirty: Boolean = false,
     /** The address of another cover, when the reader picked one. */
     val cover: String? = null,
+    /** The page of this very edition. shortcut: only on this phone, another phone finds it again; needs a column on the server to follow the reader. */
+    val amazon: String? = null,
 ) {
     /** The book with the cover to show. */
     val art get() = if (cover == null) book else book.copy(coverUrl = cover)
@@ -119,7 +126,7 @@ data class LibraryData(
     /** New at the front. A book that is already here only changes its status. Added as Read gets no finish date: that was some earlier day. */
     fun add(b: Book, s: Status, series: String?, number: String?, today: LocalDate) =
         if (items.any { it.book.id == b.id }) update(b.id) { if (it.status == s) it else it.withStatus(s, today) }
-        else copy(items = listOf(Item(b, null, s, started = today.takeIf { s == Status.READING }, series = series, seriesNumber = number, dirty = true)) + items)
+        else copy(items = listOf(Item(b, null, s, started = today.takeIf { s == Status.READING }, series = series, seriesNumber = number, dirty = true, amazon = b.amazon.ifEmpty { null })) + items)
 
     fun remove(bookId: Long) = copy(
         items = items.filterNot { it.book.id == bookId },
@@ -136,13 +143,29 @@ data class LibraryData(
         if (items.none { it.book.id == i.book.id }) copy(deleted = deleted + serverId)
         else update(i.book.id) { now -> now.copy(id = serverId, dirty = now.copy(id = i.id) != i) }.copy(deleted = deleted - serverId)
 
+    /** Books by id, with their numbers. An empty name takes them out of their series. */
+    fun makeSeries(name: String, numbers: Map<Long, String>) = copy(items = items.map { i ->
+        numbers[i.book.id]?.let { n -> i.copy(series = name.trim().ifEmpty { null }, seriesNumber = n.trim().ifEmpty { null }, dirty = true) } ?: i
+    })
+
     /** The server's list wins, except over changes it has not seen yet. */
     fun merge(server: List<Item>): LibraryData {
         val mine = items.associateBy { it.book.id }
-        val theirs = server.filterNot { it.id in deleted }.map { s -> mine[s.book.id]?.takeIf { it.dirty }?.copy(id = s.id, book = s.book) ?: s }
+        val theirs = server.filterNot { it.id in deleted }.map { s -> mine[s.book.id].let { m -> if (m?.dirty == true) m.copy(id = s.id, book = s.book) else s.copy(amazon = m?.amazon) } }
         val known = theirs.map { it.book.id }.toSet()
         return copy(items = items.filter { it.dirty && it.book.id !in known }.map { it.copy(id = null) } + theirs)
     }
+}
+
+/** Books of one series together, in reading order, where the first of them stands. Every other book is alone. */
+fun List<Item>.stacks(): List<List<Item>> = groupBy { it.series?.trim()?.lowercase() ?: it.book.id }.values.map { it.inOrder() }
+
+fun List<Item>.inOrder() = sortedWith(compareBy({ it.seriesNumber?.toFloatOrNull() ?: Float.MAX_VALUE }, { it.book.published.ifEmpty { "9999" } }))
+
+/** In order, and with a number for each: its own, or the next free one. */
+fun List<Item>.numbered(): List<Pair<Item, String>> {
+    val free = generateSequence(1) { it + 1 }.map { "$it" }.filter { n -> none { it.seriesNumber == n } }.iterator()
+    return sortedBy { it.book.published.ifEmpty { "9999" } }.map { it to (it.seriesNumber ?: free.next()) }.sortedBy { it.second.toFloatOrNull() ?: Float.MAX_VALUE }
 }
 
 object LibraryJson {
@@ -176,23 +199,23 @@ object LibraryJson {
 
     fun match(o: JSONObject) = Match(o.getInt("stage"), o.getJSONArray("candidates").objects(::book), o.text("series"), o.text("seriesNumber"), o.optBoolean("photo"), o.text("title"))
 
-    private fun item(i: Item) = personal(i).put("id", i.id ?: JSONObject.NULL).put("dirty", i.dirty).put("book", book(i.book))
+    private fun item(i: Item) = personal(i).put("id", i.id ?: JSONObject.NULL).put("dirty", i.dirty).put("amazon", i.amazon.orEmpty()).put("book", book(i.book))
 
     private fun item(o: JSONObject) = Item(
         book(o.getJSONObject("book")), if (o.isNull("id")) null else o.getLong("id"),
         Status.entries.firstOrNull { it.wire == o.getString("status") } ?: Status.WANT,
         o.optInt("currentPage").takeIf { it > 0 }, o.optInt("rating").takeIf { it > 0 },
         o.text("startedOn")?.let(LocalDate::parse), o.text("finishedOn")?.let(LocalDate::parse),
-        o.text("series"), o.text("seriesNumber"), o.optBoolean("dirty"), o.text("cover"),
+        o.text("series"), o.text("seriesNumber"), o.optBoolean("dirty"), o.text("cover"), o.text("amazon"),
     )
 
     private fun book(b: Book) = JSONObject().put("bookId", b.id).put("title", b.title).put("subtitle", b.subtitle)
         .put("authors", JSONArray(b.authors)).put("description", b.description).put("published", b.published)
-        .put("pages", b.pages).put("genres", JSONArray(b.genres)).put("rating", b.rating).put("coverUrl", b.coverUrl)
+        .put("pages", b.pages).put("genres", JSONArray(b.genres)).put("rating", b.rating).put("coverUrl", b.coverUrl).put("amazon", b.amazon)
 
     private fun book(o: JSONObject) = Book(
         o.getLong("bookId"), o.getString("title"), o.optString("subtitle"), o.strings("authors"), o.optString("description"),
-        o.optString("published"), o.optInt("pages"), o.strings("genres"), o.optDouble("rating", 0.0), o.optString("coverUrl"),
+        o.optString("published"), o.optInt("pages"), o.strings("genres"), o.optDouble("rating", 0.0), o.optString("coverUrl"), o.optString("amazon"),
     )
 
     private fun scan(s: Scan) = JSONObject().put("id", s.id).put("barcode", s.barcode ?: JSONObject.NULL).put("blocks", blocks(s.blocks)).put("at", s.at)

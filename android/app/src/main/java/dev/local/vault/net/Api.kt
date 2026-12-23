@@ -29,6 +29,9 @@ class Api(private val base: String, private val key: String, private val code: S
     /** Addresses of the pictures to choose a cover from. */
     fun covers(bookId: Long): List<String> = JSONArray(call("GET", "/v1/books/$bookId/covers")).let { a -> (0 until a.length()).map(a::getString) }
 
+    /** Empty when no edition is known to be sold. */
+    fun amazon(bookId: Long): String = JSONObject(call("GET", "/v1/books/$bookId/amazon")).getString("url")
+
     /** Returns the entry as the server has it now. A book that was already there comes back unchanged. */
     fun add(bookId: Long, status: Status): Item =
         LibraryJson.shelfItem(call("POST", "/v1/library", JSONObject().put("bookId", bookId).put("status", status.wire)))

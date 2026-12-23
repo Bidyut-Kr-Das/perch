@@ -48,7 +48,10 @@ class Steady(private val holdMs: Long = 650) {
         return progress(now)
     }
 
-    private fun progress(now: Long) = if (anchor == null) 0f else ((now - since).toFloat() / holdMs).coerceIn(0f, 1f)
+    private fun progress(now: Long) = if (anchor == null) 0f else ((now - since).toFloat() / (if (back()) 4 * holdMs else holdMs)).coerceIn(0f, 1f)
+
+    /** So much text is the back of a book: its barcode is worth a longer wait. */
+    private fun back() = best.orEmpty().sumOf { it.text.trim().split(Regex("\\s+")).size } > 60
 
     private fun moved(a: Frame, b: Frame): Boolean {
         val across = max(abs(a.left - b.left), abs(a.right - b.right)) / a.width.coerceAtLeast(1f)

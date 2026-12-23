@@ -242,10 +242,10 @@ fun ConfirmSheet(scanId: String, next: (String) -> Unit, close: () -> Unit, say:
 
 /**
  * The books a scan might be. Swipe for the others; pick a status and add.
- * [photo] is the cover as it was photographed, shown until the real one arrives. [slot] marks where the cover sits.
+ * [photo] is the cover as it was photographed, shown until the real one arrives.
  */
 @Composable
-fun MatchCard(m: Match, photo: ImageBitmap? = null, slot: Modifier = Modifier, add: (Book, Status) -> Unit) {
+fun MatchCard(m: Match, photo: ImageBitmap? = null, add: (Book, Status) -> Unit) {
     val lib = LocalContext.current.library
     val p = LocalP.current
     val scope = rememberCoroutineScope()
@@ -256,7 +256,7 @@ fun MatchCard(m: Match, photo: ImageBitmap? = null, slot: Modifier = Modifier, a
     HorizontalPager(pager, pageSpacing = 20.dp) { n ->
         val c = m.books[n]
         Row {
-            Cover(c, 92.dp, if (n == 0) slot else Modifier, photo.takeIf { n == 0 })
+            Cover(c, 92.dp, photo = photo.takeIf { n == 0 })
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 T(c.title, size = 21.sp, weight = 700, lines = 3)

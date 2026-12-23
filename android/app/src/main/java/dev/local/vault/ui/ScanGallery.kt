@@ -52,7 +52,8 @@ fun GalleryHost(content: @Composable () -> Unit) {
 fun textReader() = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 fun codeReader() = BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_EAN_13).build())
 
-private val reader = Executors.newSingleThreadExecutor()
+/** Reads pictures one at a time, and goes on when the screen that asked is closed. */
+val reader: java.util.concurrent.ExecutorService = Executors.newSingleThreadExecutor()
 
 /** Reads the text and the barcode on the phone, as the camera does, and leaves the rest to the queue. */
 private fun read(ctx: Context, photo: Uri) {
@@ -68,10 +69,13 @@ private fun read(ctx: Context, photo: Uri) {
     }
     // When reading fails the photo itself is still there to look at.
     val text = runCatching { textReader().use { Tasks.await(it.process(InputImage.fromBitmap(picture, 0))) } }.getOrNull()
-    val codes = runCatching { codeReader().use { Tasks.await(it.process(InputImage.fromBitmap(picture, 0))) } }.getOrNull().orEmpty()
     val (_, blocks) = readCover(null, text, picture.width.toFloat(), picture.height.toFloat())
-    ctx.library.queue(Scan(UUID.randomUUID().toString(), codes.firstNotNullOfOrNull(::isbn), blocks, System.currentTimeMillis()), picture.small())
+    ctx.library.queue(Scan(UUID.randomUUID().toString(), barcodeIn(picture), blocks, System.currentTimeMillis()), picture.small())
 }
+
+/** Blocking. */
+fun barcodeIn(picture: Bitmap): String? =
+    runCatching { codeReader().use { Tasks.await(it.process(InputImage.fromBitmap(picture, 0))) } }.getOrNull().orEmpty().firstNotNullOfOrNull(::isbn)
 
 /** Only a book's barcode starts with 978 or 979. */
 fun isbn(b: Barcode) = b.rawValue?.takeIf { it.startsWith("978") || it.startsWith("979") }

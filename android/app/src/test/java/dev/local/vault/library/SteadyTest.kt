@@ -21,6 +21,15 @@ class SteadyTest {
     }
 
     @Test
+    fun theBackOfABookWaitsForItsBarcode() {
+        val s = Steady()
+        val back = listOf(Block("word ".repeat(70), .1f, .1f, .02f))
+        s.see(box(), back, 0)
+        assertTrue(s.see(box(), back, 1500) < 1f)
+        assertEquals(1f, s.see(box(), back, 2600), 0f)
+    }
+
+    @Test
     fun movingStartsOver() {
         val s = Steady()
         s.see(box(), quest, 0)

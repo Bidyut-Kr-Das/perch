@@ -19,6 +19,7 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.security.MessageDigest
 import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONException
@@ -33,6 +34,8 @@ class LibraryRepo(private val ctx: Context) {
     private val disk = Executors.newSingleThreadExecutor()
     private val net = Executors.newSingleThreadExecutor()
     private val syncQueued = AtomicBoolean()
+    private val finders = Executors.newFixedThreadPool(3)
+    private val finding = ConcurrentHashMap.newKeySet<String>()
 
     var data by mutableStateOf(read())
         private set
@@ -93,7 +96,23 @@ class LibraryRepo(private val ctx: Context) {
             disk.execute { runCatching { Files.writeAtomic(photoFile(s.id), Keystore.sealLoans(jpeg)) } }
             change { it.copy(scans = it.scans + s) }
         }
-        sync()
+        // At once, not behind the rest of a sync. When that fails, the sync finds out why and tries again.
+        finders.execute { if (!find(s.id)) sync() }
+    }
+
+    /** False when it has to be tried again later. */
+    private fun find(scanId: String): Boolean {
+        if (!finding.add(scanId)) return true // somebody is on it
+        try {
+            val s = data.scans.firstOrNull { it.id == scanId && it.match == null } ?: return true
+            val m = identify(s.barcode, s.blocks) { photo(scanId) }
+            change { d -> d.copy(scans = d.scans.map { if (it.id == scanId) it.copy(match = m) else it }) }
+            return true
+        } catch (e: IOException) {
+            return false
+        } finally {
+            finding.remove(scanId)
+        }
     }
 
     /** Blocking, and on the disk thread: a photo that is still being saved is waited for. */
@@ -169,10 +188,7 @@ class LibraryRepo(private val ctx: Context) {
         val server = api.library()
         change { it.merge(server) }
         // One at a time, oldest first. A scan stays until the reader confirms or removes it.
-        for (s in data.scans.filter { it.match == null }.sortedBy { it.at }) each {
-            val m = try { lookUp({ api.identify(s.barcode, s.blocks) }, { photo(s.id) }, api::identifyPhoto) } catch (e: Refused) { if (hopeless(e)) NOTHING else throw e }
-            change { d -> d.copy(scans = d.scans.map { if (it.id == s.id) it.copy(match = m) else it }) }
-        }
+        for (s in data.scans.filter { it.match == null }.sortedBy { it.at }) find(s.id)
     }
 
     private fun each(f: () -> Unit) {

@@ -257,7 +257,8 @@ private fun Reading(items: List<Item>, modifier: Modifier, open: (Long) -> Unit)
 
 /** A scan from the queue: waiting for internet, ready to confirm, or not found. */
 @Composable
-private fun Waiting(s: Scan, open: () -> Unit) {
+fun Waiting(s: Scan, open: () -> Unit) {
+    val lib = LocalContext.current.library
     val p = LocalP.current
     val m = s.match
     Row(Modifier.press(open).clip(RoundedCornerShape(12.dp)).background(p.tile).padding(end = 14.dp).height(64.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -271,7 +272,7 @@ private fun Waiting(s: Scan, open: () -> Unit) {
         Spacer(Modifier.width(10.dp))
         Column {
             T(b?.title ?: s.guess(), Modifier.width(120.dp), size = 14.sp, weight = 600, lines = 1)
-            T(when { m == null -> "Waiting"; b == null -> "Not found"; else -> "Add?" }, size = 13.sp, color = if (b != null) Amber else p.muted)
+            T(when { m == null -> if (lib.online) "Looking" else "Waiting"; b == null -> "Not found"; else -> "Add?" }, size = 13.sp, color = if (b != null) Amber else p.muted)
         }
     }
 }

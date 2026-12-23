@@ -27,29 +27,28 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,7 +58,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -92,29 +90,23 @@ import com.google.mlkit.vision.text.Text
 import dev.local.vault.library
 import dev.local.vault.library.Block
 import dev.local.vault.library.Frame
-import dev.local.vault.library.Match
 import dev.local.vault.library.Scan
 import dev.local.vault.library.Steady
-import java.io.IOException
-import java.time.LocalDate
 import java.util.UUID
 import kotlin.math.hypot
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
-/** The moment of capture: the frozen camera picture, the cover cut out of it, and what was read. */
-private class Shot(val screen: Bitmap, val cover: Bitmap, val at: Rect, val barcode: String?, val blocks: List<Block>) {
+/** The moment of capture: the camera picture, and where the cover is on it. */
+private class Shot(val screen: Bitmap, val at: Rect) {
+    fun cut(r: Rect): Bitmap = Bitmap.createBitmap(screen, r.left.toInt(), r.top.toInt(), r.width.toInt().coerceAtLeast(1), r.height.toInt().coerceAtLeast(1))
+    val cover = cut(at)
+
     /** Small, for sending. A little more than the cover: a title in odd letters can lie outside the text that was read. */
-    val jpeg: ByteArray by lazy {
-        val r = at.inflate(maxOf(at.width, at.height) * 0.2f).intersect(Rect(0f, 0f, screen.width.toFloat(), screen.height.toFloat()))
-        val cut = Bitmap.createBitmap(screen, r.left.toInt(), r.top.toInt(), r.width.toInt().coerceAtLeast(1), r.height.toInt().coerceAtLeast(1))
-        cut.small()
-    }
+    fun jpeg() = cut(at.inflate(maxOf(at.width, at.height) * 0.2f).intersect(Rect(0f, 0f, screen.width.toFloat(), screen.height.toFloat()))).small()
 }
 
-/** Point, hold still, done: finds the cover, takes the picture by itself, and shows which book it is. */
+/** Point, hold still, next: finds the cover and takes the picture by itself. Books are looked up in the background and wait at the bottom. */
 @Composable
 fun ScanScreen(close: () -> Unit) {
     val ctx = LocalContext.current
@@ -154,56 +146,57 @@ private fun BoxScope.Scanner(close: () -> Unit) {
     val steady = remember { Steady() }
     var target by remember { mutableStateOf<Frame?>(null) }
     var hold by remember { mutableFloatStateOf(0f) }
-    var shot by remember { mutableStateOf<Shot?>(null) }
-    var match by remember { mutableStateOf<Match?>(null) }
+    /** On its way down to the others. */
+    var flying by remember { mutableStateOf<Shot?>(null) }
+    /** The scan being confirmed. */
+    var open by remember { mutableStateOf<String?>(null) }
+    var added by remember { mutableStateOf(false) }
+    val scans = lib.data.scans
     var pill by remember { mutableStateOf<String?>(null) }
     var torch by remember { mutableStateOf(false) }
-    // After a card was put away, a moment to move the phone before it looks again.
+    // After a picture, a moment to move the phone before it looks again.
     val quietUntil = remember { longArrayOf(0) }
     val doneBarcode = remember { arrayOfNulls<String>(1) }
 
     fun say(s: String) { pill = s; scope.launch { delay(1600); if (pill == s) pill = null } }
-    fun again(skip: Shot?) {
-        shot = null; match = null; hold = 0f; target = null
-        steady.reset(skip?.blocks.orEmpty())
-        doneBarcode[0] = skip?.barcode
+    fun closeSheet() {
+        open = null
+        if (!added) doneBarcode[0] = null // not wanted: the same book may be tried again
+        added = false
         quietUntil[0] = SystemClock.uptimeMillis() + 900
-    }
-
-    fun queue(s: Shot) = lib.queue(Scan(UUID.randomUUID().toString(), s.barcode, s.blocks, System.currentTimeMillis()), s.jpeg)
-
-    fun look(s: Shot) = scope.launch {
-        val m = try {
-            withContext(Dispatchers.IO) { lib.identify(s.barcode, s.blocks) { s.jpeg } }
-        } catch (e: IOException) { null }
-        if (shot !== s) return@launch // put away meanwhile
-        if (m != null) {
-            match = m
-        } else {
-            queue(s)
-            say("Saved for later")
-            again(s)
-        }
     }
 
     val view = remember {
         PreviewView(ctx).apply {
-            implementationMode = PreviewView.ImplementationMode.COMPATIBLE // so the picture can be frozen and animated
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE // so the picture can be taken from the screen
             scaleType = PreviewView.ScaleType.FILL_CENTER
             keepScreenOn = true
         }
     }
 
-    fun capture(at: Frame, barcode: String?) {
+    fun capture(at: Frame, barcode: String?, seen: List<Block>) {
         val screen = view.bitmap ?: return
         val l = at.left.toInt().coerceIn(0, screen.width - 2)
         val t = at.top.toInt().coerceIn(0, screen.height - 2)
         val w = at.width.toInt().coerceIn(1, screen.width - l)
         val h = at.height.toInt().coerceIn(1, screen.height - t)
-        val s = Shot(screen, Bitmap.createBitmap(screen, l, t, w, h), Rect(l.toFloat(), t.toFloat(), (l + w).toFloat(), (t + h).toFloat()), barcode, steady.best.orEmpty())
+        val s = Shot(screen, Rect(l.toFloat(), t.toFloat(), (l + w).toFloat(), (t + h).toFloat()))
+        val blocks = steady.best.orEmpty().ifEmpty { seen }
         haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-        shot = s
-        look(s)
+        flying = s
+        steady.reset(skip = blocks)
+        val done = doneBarcode[0]
+        if (barcode != null) doneBarcode[0] = barcode
+        quietUntil[0] = SystemClock.uptimeMillis() + 900
+        hold = 0f; target = null
+        reader.execute {
+            // The still picture is sharper than what the camera reads from, and it can show a barcode that was missed.
+            val code = barcode ?: barcodeIn(screen)?.also { found ->
+                if (found == done || lib.data.scans.any { it.barcode == found }) { ctx.mainExecutor.execute { say("Already scanned") }; return@execute }
+                ctx.mainExecutor.execute { doneBarcode[0] = found }
+            }
+            lib.queue(Scan(UUID.randomUUID().toString(), code, blocks, System.currentTimeMillis()), s.jpeg())
+        }
     }
 
     val controller = remember { LifecycleCameraController(ctx) }
@@ -213,11 +206,12 @@ private fun BoxScope.Scanner(close: () -> Unit) {
         val codes = codeReader()
         val things = ObjectDetection.getClient(ObjectDetectorOptions.Builder().setDetectorMode(ObjectDetectorOptions.STREAM_MODE).build())
         controller.setEnabledUseCases(CameraController.IMAGE_ANALYSIS)
+        // The bars of a whole book in view are too thin in a smaller picture.
         controller.imageAnalysisResolutionSelector = ResolutionSelector.Builder()
-            .setResolutionStrategy(ResolutionStrategy(Size(1280, 720), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)).build()
+            .setResolutionStrategy(ResolutionStrategy(Size(1920, 1080), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)).build()
         controller.setImageAnalysisAnalyzer(main, MlKitAnalyzer(listOf(things, text, codes), ImageAnalysis.COORDINATE_SYSTEM_VIEW_REFERENCED, main) { r ->
             val now = SystemClock.uptimeMillis()
-            if (shot != null || now < quietUntil[0]) return@MlKitAnalyzer
+            if (open != null || now < quietUntil[0]) return@MlKitAnalyzer
             val thing = r.getValue(things)?.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() }?.boundingBox
                 ?.let { Frame(it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()) }
             val (frame, blocks) = readCover(thing, r.getValue(text), view.width.toFloat(), view.height.toFloat())
@@ -226,58 +220,86 @@ private fun BoxScope.Scanner(close: () -> Unit) {
             val code = r.getValue(codes)?.firstNotNullOfOrNull(::isbn)
             if (code != null) {
                 if (code == doneBarcode[0]) return@MlKitAnalyzer // the back of the book just dealt with
+                if (lib.data.scans.any { it.barcode == code }) { if (pill == null) say("Already scanned"); return@MlKitAnalyzer }
                 val b = r.getValue(codes)?.firstOrNull { it.rawValue == code }?.boundingBox
-                capture(frame ?: b?.let { Frame(it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()) } ?: return@MlKitAnalyzer, code)
+                capture(frame ?: b?.let { Frame(it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()) } ?: return@MlKitAnalyzer, code, blocks)
                 return@MlKitAnalyzer
             }
             hold = steady.see(frame, blocks, now)
-            if (hold >= 1f && frame != null) capture(frame, null)
+            if (hold >= 1f && frame != null) capture(frame, null, blocks)
         })
         controller.bindToLifecycle(ctx as LifecycleOwner)
         view.controller = controller
         onDispose {
-            // The screen turned off or Perch locked in the middle of a lookup: the scan waits in the Library instead.
-            shot?.takeIf { match == null }?.let(::queue)
             controller.clearImageAnalysisAnalyzer()
             controller.unbind()
             text.close(); codes.close(); things.close()
         }
     }
     LaunchedEffect(torch) { controller.enableTorch(torch) }
-    BackHandler { if (shot != null) again(null) else close() }
+    BackHandler { if (open != null) closeSheet() else close() }
+    // A small tick when a book was found.
+    val ready = scans.count { it.match != null }
+    val before = remember { intArrayOf(ready) }
+    LaunchedEffect(ready) { if (ready > before[0]) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick); before[0] = ready }
 
-    val s = shot
     AndroidView({ view }, Modifier.fillMaxSize())
-    if (s != null) Image(s.screen.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
-    Finder(if (s == null) target else null, hold, dim = s != null)
+    Finder(target, hold)
 
     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        Round("Close", "×") { shot = null; close() }
+        Round("Close", "×") { close() }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val gallery = LocalGallery.current
-            Round("Pick photos", null, glyph = Glyph.PHOTO) { shot = null; close(); gallery() }
+            Round("Pick photos", null, glyph = Glyph.PHOTO) { close(); gallery() }
             Round("Light", null, on = torch) { torch = !torch }
         }
     }
     // Lettering that cannot be read never starts by itself, so after a moment there is a button.
     var slow by remember { mutableStateOf(false) }
-    LaunchedEffect(s) { slow = false; if (s == null) { delay(3000); slow = true } }
-    if (slow && s == null) Box(
-        Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 34.dp)
-            .press({ capture(target ?: view.run { Frame(width * 0.1f, height * 0.15f, width * 0.9f, height * 0.85f) }, null) })
+    LaunchedEffect(flying, open) { slow = false; if (flying == null && open == null) { delay(3000); slow = true } }
+    if (slow) Box(
+        Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (scans.isEmpty()) 34.dp else 104.dp)
+            .press({ capture(target ?: view.run { Frame(width * 0.1f, height * 0.15f, width * 0.9f, height * 0.85f) }, null, emptyList()) })
             .size(74.dp).border(4.dp, Color.White, CircleShape).padding(9.dp).clip(CircleShape).background(Color.White)
             .semantics { contentDescription = "Take the picture" },
     )
     Pill(pill, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 18.dp))
 
-    if (s != null) FoundCard(s, match, retry = { match = it }, dismiss = { again(null) }, Modifier.align(Alignment.BottomCenter)) { b, status ->
-        val m = match
-        val had = lib.data.items.firstOrNull { it.book.id == b.id }
-        lib.edit { it.add(b, status, m?.series, m?.seriesNumber, LocalDate.now()) }
-        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-        say(when { had == null -> "Added"; had.status == status -> "Already there"; else -> "Updated" })
-        again(s)
+    // The newest first, where the picture lands.
+    var tray by remember { mutableStateOf<Rect?>(null) }
+    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().navigationBarsPadding().padding(bottom = 18.dp).height(64.dp).onGloballyPositioned { tray = Rect(it.positionInRoot(), it.size.toSize()) }) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            scans.asReversed().forEach { key(it.id) { Waiting(it) { open = it.id } } }
+        }
     }
+    val f = flying
+    val to = tray
+    if (f != null && to != null) Flying(f, to) { if (flying === f) flying = null }
+
+    open?.let { id ->
+        Sheet(::closeSheet) {
+            key(id) { ConfirmSheet(id, next = { open = it }, close = ::closeSheet, say = { text, _ -> added = true; haptic.performHapticFeedback(HapticFeedbackType.Confirm); say(text) }) }
+        }
+    }
+}
+
+/** The cover shrinks into the first place of the [tray]. */
+@Composable
+private fun Flying(s: Shot, tray: Rect, landed: () -> Unit) {
+    val photo = remember(s) { s.cover.asImageBitmap() }
+    val fly = remember(s) { Animatable(0f) }
+    LaunchedEffect(s) { fly.animateTo(1f, spring(1f, 170f)); landed() }
+    val d = LocalDensity.current
+    fun mix(a: Float, b: Float) = a + (b - a) * fly.value
+    val left = with(d) { 14.dp.toPx() }
+    val w = mix(s.at.width, with(d) { 43.dp.toPx() })
+    val h = mix(s.at.height, tray.height)
+    Image(
+        photo, null,
+        Modifier.graphicsLayer { translationX = mix(s.at.left, tray.left + left); translationY = mix(s.at.top, tray.top) }
+            .size(with(d) { w.toDp() }, with(d) { h.toDp() }).clip(RoundedCornerShape(8.dp)),
+        contentScale = ContentScale.Crop,
+    )
 }
 
 /**
@@ -313,7 +335,7 @@ fun readCover(thing: Frame?, text: Text?, viewWidth: Float, viewHeight: Float): 
 
 /** Four corners that glide to the cover and turn amber as the hold fills up. */
 @Composable
-private fun Finder(target: Frame?, hold: Float, dim: Boolean) {
+private fun Finder(target: Frame?, hold: Float) {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = constraints.maxWidth.toFloat()
         val h = constraints.maxHeight.toFloat()
@@ -326,16 +348,14 @@ private fun Finder(target: Frame?, hold: Float, dim: Boolean) {
         val b by animateFloatAsState(to.bottom, move, label = "b")
         val seen by animateFloatAsState(if (target != null) 1f else 0f, tween(200), label = "seen")
         val full by animateFloatAsState(hold, tween(140), label = "hold")
-        val shade by animateFloatAsState(if (dim) 0.62f else 0.28f, tween(260), label = "shade")
         Canvas(Modifier.fillMaxSize()) {
             val round = 14.dp.toPx()
             val hole = Path().apply {
                 fillType = PathFillType.EvenOdd
                 addRect(Rect(0f, 0f, size.width, size.height))
-                if (!dim) addRoundRect(androidx.compose.ui.geometry.RoundRect(Rect(l, t, r, b), CornerRadius(round)))
+                addRoundRect(androidx.compose.ui.geometry.RoundRect(Rect(l, t, r, b), CornerRadius(round)))
             }
-            drawPath(hole, Color.Black.copy(alpha = shade))
-            if (dim) return@Canvas
+            drawPath(hole, Color.Black.copy(alpha = 0.28f))
             val arm = minOf(r - l, b - t) * (0.13f + 0.37f * full)
             val ink = lerp(Color.White.copy(alpha = 0.75f), Amber, maxOf(full, seen * 0.35f))
             val pen = Stroke((3f + 1.5f * full).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
@@ -348,88 +368,6 @@ private fun Finder(target: Frame?, hold: Float, dim: Boolean) {
                     lineTo(x + sx * arm.coerceAtLeast(round), y)
                 }, ink, style = pen)
             }
-        }
-    }
-}
-
-/** Rises from the bottom while the captured cover flies into its place on it. */
-@Composable
-private fun FoundCard(s: Shot, match: Match?, retry: (Match) -> Unit, dismiss: () -> Unit, modifier: Modifier, add: (dev.local.vault.library.Book, dev.local.vault.library.Status) -> Unit) {
-    val p = LocalP.current
-    val scope = rememberCoroutineScope()
-    val photo = remember(s) { s.cover.asImageBitmap() }
-    val y = remember(s) { Animatable(900f) }
-    val fly = remember(s) { Animatable(0f) }
-    var slot by remember(s) { mutableStateOf<Rect?>(null) }
-    LaunchedEffect(s) {
-        launch { y.animateTo(0f, spring(0.86f, 300f)) }
-        fly.animateTo(1f, spring(0.82f, 170f))
-    }
-    val landed = fly.value > 0.985f && !fly.isRunning
-    // The cover's place is measured on the resting card, whatever the card is doing right now.
-    val slotAt = Modifier.graphicsLayer { alpha = if (landed) 1f else 0f }
-        .onGloballyPositioned { slot = Rect(it.positionInRoot().let { at -> Offset(at.x, at.y - y.value) }, it.size.toSize()) }
-
-    Column(
-        modifier.fillMaxWidth().graphicsLayer { translationY = y.value }
-            .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(p.tile)
-            .pointerInput(s) {
-                var v = 0f
-                detectVerticalDragGestures(
-                    onVerticalDrag = { ch, d ->
-                        ch.consume(); v = d * 60f
-                        scope.launch { y.snapTo((y.value + d).let { if (it < 0) it * 0.3f else it }) }
-                    },
-                    onDragEnd = {
-                        scope.launch {
-                            if (y.value + v * 0.2f > 180f) { y.animateTo(1200f, spring(1f, 500f), initialVelocity = v); dismiss() }
-                            else y.animateTo(0f, flick(), initialVelocity = v)
-                        }
-                    },
-                )
-            }
-            .navigationBarsPadding().imePadding().padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 18.dp),
-    ) {
-        Box(Modifier.align(Alignment.CenterHorizontally).width(38.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(p.muted.copy(alpha = 0.4f)))
-        Gap(16)
-        when {
-            match == null -> Row {
-                Image(photo, null, slotAt.width(92.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp)), contentScale = ContentScale.Crop)
-                Spacer(Modifier.width(16.dp))
-                Loading()
-            }
-            match.books.isEmpty() -> NotFound(match.title ?: s.blocks.maxByOrNull { it.height }?.text.orEmpty(), retry)
-            else -> MatchCard(match, photo, slotAt, add)
-        }
-    }
-
-    // The flying cover, drawn over everything until it lands.
-    val to = slot
-    if (!landed && to != null && match?.books?.isEmpty() != true) {
-        val f = fly.value
-        val d = LocalDensity.current
-        fun mix(a: Float, b: Float) = a + (b - a) * f
-        val w = mix(s.at.width, to.width)
-        val h = mix(s.at.height, to.height)
-        Image(
-            photo, null,
-            Modifier.graphicsLayer { translationX = mix(s.at.left, to.left); translationY = mix(s.at.top, to.top) }
-                .size(with(d) { w.coerceAtLeast(1f).toDp() }, with(d) { h.coerceAtLeast(1f).toDp() }).clip(RoundedCornerShape(6.dp)),
-            contentScale = ContentScale.Crop,
-        )
-    }
-}
-
-/** Two lines where the title and author will be, breathing. */
-@Composable
-private fun Loading() {
-    val p = LocalP.current
-    val pulse = remember { Animatable(0.5f) }
-    LaunchedEffect(Unit) { while (true) { pulse.animateTo(1f, tween(650)); pulse.animateTo(0.5f, tween(650)) } }
-    Column(Modifier.padding(top = 6.dp).graphicsLayer { alpha = pulse.value }.semantics { contentDescription = "Looking it up" }) {
-        for ((w, h) in listOf(190 to 18, 120 to 13, 90 to 13)) {
-            Box(Modifier.width(w.dp).height(h.dp).clip(RoundedCornerShape(5.dp)).background(p.raised))
-            Gap(11)
         }
     }
 }

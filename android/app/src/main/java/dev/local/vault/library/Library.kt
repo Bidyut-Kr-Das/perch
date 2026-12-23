@@ -38,7 +38,12 @@ data class Item(
     val series: String? = null,
     val seriesNumber: String? = null,
     val dirty: Boolean = false,
+    /** The address of another cover, when the reader picked one. */
+    val cover: String? = null,
 ) {
+    /** The book with the cover to show. */
+    val art get() = if (cover == null) book else book.copy(coverUrl = cover)
+
     /** Fills in the dates nobody should have to type. The server follows the same rules. */
     fun withStatus(s: Status, today: LocalDate) = copy(
         status = s,
@@ -51,7 +56,7 @@ data class Item(
     fun fill(there: Item) = copy(
         page = page ?: there.page, rating = rating ?: there.rating, started = started ?: there.started,
         finished = finished ?: there.finished.takeIf { status == Status.READ },
-        series = series ?: there.series, seriesNumber = seriesNumber ?: there.seriesNumber,
+        series = series ?: there.series, seriesNumber = seriesNumber ?: there.seriesNumber, cover = cover ?: there.cover,
     )
 
     /** Turning pages means reading, and the last page means read. */
@@ -163,7 +168,7 @@ object LibraryJson {
     fun personal(i: Item): JSONObject = JSONObject()
         .put("status", i.status.wire).put("currentPage", i.page ?: 0).put("rating", i.rating ?: 0)
         .put("startedOn", i.started?.toString().orEmpty()).put("finishedOn", i.finished?.toString().orEmpty())
-        .put("series", i.series.orEmpty()).put("seriesNumber", i.seriesNumber.orEmpty())
+        .put("series", i.series.orEmpty()).put("seriesNumber", i.seriesNumber.orEmpty()).put("cover", i.cover.orEmpty())
 
     fun blocks(b: List<Block>) = JSONArray(b.map {
         JSONObject().put("text", it.text).put("top", it.top.toDouble()).put("left", it.left.toDouble()).put("height", it.height.toDouble())
@@ -178,7 +183,7 @@ object LibraryJson {
         Status.entries.firstOrNull { it.wire == o.getString("status") } ?: Status.WANT,
         o.optInt("currentPage").takeIf { it > 0 }, o.optInt("rating").takeIf { it > 0 },
         o.text("startedOn")?.let(LocalDate::parse), o.text("finishedOn")?.let(LocalDate::parse),
-        o.text("series"), o.text("seriesNumber"), o.optBoolean("dirty"),
+        o.text("series"), o.text("seriesNumber"), o.optBoolean("dirty"), o.text("cover"),
     )
 
     private fun book(b: Book) = JSONObject().put("bookId", b.id).put("title", b.title).put("subtitle", b.subtitle)

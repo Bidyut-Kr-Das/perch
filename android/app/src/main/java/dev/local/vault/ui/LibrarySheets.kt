@@ -19,10 +19,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -37,12 +39,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -73,12 +78,18 @@ fun BookSheet(bookId: Long, close: () -> Unit, say: Say) {
     val b = i.book
     var about by remember { mutableStateOf(false) }
     var advanced by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
     fun edit(f: (Item) -> Item) = lib.edit { d -> d.update(bookId, f) }
     val today = LocalDate.now()
 
     Column(Modifier.heightIn(max = 640.dp).verticalScroll(rememberScrollState()).animateContentSize(calm())) {
         Row {
-            Cover(b, 96.dp)
+            Box(Modifier.press({ picking = !picking }).semantics(mergeDescendants = true) { contentDescription = "Change cover"; role = Role.Button }) {
+                Cover(i.art, 96.dp)
+                Box(Modifier.align(Alignment.BottomEnd).padding(5.dp).size(26.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
+                    GlyphIcon(Glyph.PHOTO, Color.White, size = 15.dp)
+                }
+            }
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 T(b.title, size = 21.sp, weight = 700, lines = 3)
@@ -90,6 +101,13 @@ fun BookSheet(bookId: Long, close: () -> Unit, say: Say) {
                     T(listOfNotNull(b.published.take(4).ifEmpty { null }, b.pages.takeIf { it > 0 }?.let { "$it pages" }).joinToString(" · "), size = 13.sp, color = p.muted)
                     if (b.description.isNotEmpty()) { Spacer(Modifier.width(10.dp)); InfoDot(about, "About this book") { about = !about } }
                 }
+            }
+        }
+        if (picking) {
+            Gap(14)
+            CoverChoices(bookId, i.art.coverUrl) { url ->
+                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                edit { it.copy(cover = url.takeIf { u -> u != b.coverUrl }, dirty = true) }
             }
         }
         if (about) { Gap(14); T(b.description, size = 14.sp, color = p.muted) }
@@ -230,8 +248,8 @@ fun ConfirmSheet(scanId: String, next: (String) -> Unit, close: () -> Unit, say:
     when {
         m == null -> { T(s.guess(), size = 21.sp, weight = 700, lines = 2); Gap(6); T(if (lib.online) "Looking it up" else "Waiting for internet", color = p.muted) }
         m.books.isEmpty() -> NotFound(m.title ?: s.guess()) { found = it }
-        else -> MatchCard(m, photo) { b, st ->
-            lib.edit { it.add(b, st, m.series, m.seriesNumber, LocalDate.now()) }
+        else -> MatchCard(m, photo) { b, st, cover ->
+            lib.edit { d -> d.add(b, st, m.series, m.seriesNumber, LocalDate.now()).update(b.id) { if (it.cover == cover) it else it.copy(cover = cover, dirty = true) } }
             say("Added", null)
             done()
         }
@@ -245,7 +263,7 @@ fun ConfirmSheet(scanId: String, next: (String) -> Unit, close: () -> Unit, say:
  * [photo] is the cover as it was photographed, shown until the real one arrives.
  */
 @Composable
-fun MatchCard(m: Match, photo: ImageBitmap? = null, add: (Book, Status) -> Unit) {
+fun MatchCard(m: Match, photo: ImageBitmap? = null, add: (Book, Status, String?) -> Unit) {
     val lib = LocalContext.current.library
     val p = LocalP.current
     val scope = rememberCoroutineScope()
@@ -253,10 +271,12 @@ fun MatchCard(m: Match, photo: ImageBitmap? = null, add: (Book, Status) -> Unit)
     val b = m.books[pager.currentPage]
     val mine = lib.data.items.firstOrNull { it.book.id == b.id }
     var status by remember(b.id) { mutableStateOf(mine?.status ?: Status.WANT) }
+    var cover by remember(b.id) { mutableStateOf(mine?.cover) }
+    var picking by remember(b.id) { mutableStateOf(false) }
     HorizontalPager(pager, pageSpacing = 20.dp) { n ->
         val c = m.books[n]
         Row {
-            Cover(c, 92.dp, photo = photo.takeIf { n == 0 })
+            Cover(cover?.takeIf { c.id == b.id }?.let { c.copy(coverUrl = it) } ?: c, 92.dp, photo = photo.takeIf { n == 0 })
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 T(c.title, size = 21.sp, weight = 700, lines = 3)
@@ -268,17 +288,19 @@ fun MatchCard(m: Match, photo: ImageBitmap? = null, add: (Book, Status) -> Unit)
             }
         }
     }
-    if (m.books.size > 1) {
-        Gap(8)
-        T("Not this one?", Modifier.press({ scope.launch { pager.animateScrollToPage((pager.currentPage + 1) % m.books.size, animationSpec = calm()) } }).padding(vertical = 6.dp),
+    Gap(8)
+    Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+        if (m.books.size > 1) T("Not this one?", Modifier.press({ scope.launch { pager.animateScrollToPage((pager.currentPage + 1) % m.books.size, animationSpec = calm()) } }).padding(vertical = 6.dp),
             size = 14.sp, color = p.muted, weight = 500)
+        T("Other cover", Modifier.press({ picking = !picking }).padding(vertical = 6.dp), size = 14.sp, color = p.muted, weight = 500)
     }
+    if (picking) { Gap(6); CoverChoices(b.id, cover ?: b.coverUrl) { url -> cover = url.takeIf { it != b.coverUrl } } }
     Gap(12)
     Row2(gap = 6.dp) {
         listOf(Status.WANT, Status.READING, Status.READ).forEach { s -> Pick(s.label, status == s, Modifier.weight(1f)) { status = s } }
     }
     Gap(10)
-    Button(when { mine == null -> "Add"; mine.status == status -> "In your Library"; else -> "Update" }, Modifier.fillMaxWidth()) { add(b, status) }
+    Button(when { mine == null -> "Add"; mine.status == status && mine.cover == cover -> "In your Library"; else -> "Update" }, Modifier.fillMaxWidth()) { add(b, status, cover) }
 }
 
 /** Nothing matched: the title, already filled in as read, can be corrected and searched. */

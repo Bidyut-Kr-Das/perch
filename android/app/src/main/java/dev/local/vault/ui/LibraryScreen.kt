@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -49,6 +51,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -62,6 +65,7 @@ import dev.local.vault.library.Item
 import dev.local.vault.library.Scan
 import dev.local.vault.library.Status
 import dev.local.vault.net.Covers
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -90,6 +94,36 @@ fun Cover(b: Book, width: Dp, modifier: Modifier = Modifier, photo: ImageBitmap?
             else PlainCover(b.title, width)
         }
         art?.let { Image(it, b.title, Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }, contentScale = ContentScale.Crop) }
+    }
+}
+
+/** Every cover there is for a book, side by side. A picture that does not load is left out. */
+@Composable
+fun CoverChoices(bookId: Long, chosen: String, pick: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val lib = ctx.library
+    val p = LocalP.current
+    val px = with(LocalDensity.current) { 72.dp.roundToPx() }
+    var urls by remember(bookId) { mutableStateOf<List<String>?>(null) }
+    var offline by remember(bookId) { mutableStateOf(false) }
+    LaunchedEffect(bookId) { try { urls = withContext(Dispatchers.IO) { lib.covers(bookId) } } catch (e: IOException) { offline = true } }
+    val found = urls
+    if (offline || found != null && found.size < 2) { T(if (offline) "No connection" else "No other covers", size = 14.sp, color = p.muted); return }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val place = Modifier.width(72.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp))
+        if (found == null) repeat(4) { Box(place.background(p.raised)) }
+        else found.forEachIndexed { n, url ->
+            key(url) {
+                var art by remember { mutableStateOf(Covers.cached(url, px)?.asImageBitmap()) }
+                var missing by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { if (art == null) { art = withContext(coverLoads) { Covers.load(ctx, url, px) }?.asImageBitmap(); missing = art == null } }
+                val edge = if (url == chosen) Modifier.border(3.dp, Amber, RoundedCornerShape(6.dp)) else Modifier
+                if (!missing) Box(Modifier.press({ if (art != null) pick(url) }).then(place).background(p.raised).semantics { contentDescription = "Cover ${n + 1}"; selected = url == chosen }) {
+                    art?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                    Box(Modifier.fillMaxSize().then(edge))
+                }
+            }
+        }
     }
 }
 
@@ -184,7 +218,7 @@ fun LibraryScreen(scan: () -> Unit, sheet: (SheetKind) -> Unit) {
         }
         items(grid, key = { it.book.id }) { i ->
             Column(Modifier.animateItem().press({ sheet(SheetKind.BookPage(i.book.id)) })) {
-                androidx.compose.foundation.layout.BoxWithConstraints { Cover(i.book, maxWidth) }
+                androidx.compose.foundation.layout.BoxWithConstraints { Cover(i.art, maxWidth) }
                 Gap(6)
                 T(i.book.title, size = 13.sp, weight = 600, lines = 1)
                 T(authorsOf(i.book), size = 12.sp, color = p.muted, lines = 1)
@@ -227,7 +261,7 @@ private fun Reading(items: List<Item>, modifier: Modifier, open: (Long) -> Unit)
             val i = items[n]
             Tile(Modifier.fillMaxWidth(), onClick = { open(i.book.id) }, padding = 14.dp) {
                 Row(Modifier.height(102.dp)) {
-                    Cover(i.book, 68.dp)
+                    Cover(i.art, 68.dp)
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         T(i.book.title, size = 17.sp, weight = 600, lines = 2)

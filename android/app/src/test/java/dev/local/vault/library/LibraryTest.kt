@@ -106,6 +106,20 @@ class LibraryTest {
     }
 
     @Test
+    fun ownCover() {
+        val i = item(1).copy(book = book(1).copy(coverUrl = "theirs"))
+        assertEquals("theirs", i.art.coverUrl)
+        val mine = i.copy(cover = "mine", dirty = true)
+        assertEquals("mine", mine.art.coverUrl)
+        assertEquals("mine", LibraryJson.personal(mine).getString("cover"))
+        assertEquals("", LibraryJson.personal(i).getString("cover")) // back to the book's own
+        assertEquals("mine", LibraryJson.decode(LibraryJson.encode(lib(mine))).items.single().cover)
+        // It survives a sync that is not finished, and a restore on another phone.
+        assertEquals("mine", lib(mine).merge(listOf(i)).items.single().art.coverUrl)
+        assertEquals("mine", i.fill(mine).cover)
+    }
+
+    @Test
     fun accessCode() {
         val d = lib(item(1)).withCode(" code-of-\u200bann\n")
         assertEquals("code-of-ann", d.code)

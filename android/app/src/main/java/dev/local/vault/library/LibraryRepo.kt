@@ -147,6 +147,16 @@ class LibraryRepo(private val ctx: Context) {
         throw IOException(e)
     }
 
+    /** Throws [IOException] when that is not possible. Blocking. */
+    fun covers(bookId: Long): List<String> = try {
+        val api = api() ?: throw IOException("locked")
+        withAccount(api) { api.covers(bookId) }
+    } catch (e: Refused) {
+        throw IOException(e)
+    } catch (e: JSONException) {
+        throw IOException(e)
+    }
+
     /** The request itself is wrong, so asking again will not help. */
     private fun hopeless(e: Refused) = e.code in 400..499 && e.code !in setOf(401, 403, 429)
 

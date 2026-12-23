@@ -8,6 +8,7 @@ import dev.local.vault.library.Status
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** The server answered, but not with success. Anything else that goes wrong is a plain [IOException]: no connection. */
@@ -24,6 +25,9 @@ class Api(private val base: String, private val key: String, private val code: S
 
     /** The slowest call: somebody has to look at the picture. */
     fun identifyPhoto(jpeg: ByteArray): Match = LibraryJson.match(JSONObject(call("POST", "/v1/identify/photo", jpeg, "image/jpeg")))
+
+    /** Addresses of the pictures to choose a cover from. */
+    fun covers(bookId: Long): List<String> = JSONArray(call("GET", "/v1/books/$bookId/covers")).let { a -> (0 until a.length()).map(a::getString) }
 
     /** Returns the entry as the server has it now. A book that was already there comes back unchanged. */
     fun add(bookId: Long, status: Status): Item =

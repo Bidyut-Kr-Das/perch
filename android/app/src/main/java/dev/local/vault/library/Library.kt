@@ -162,10 +162,10 @@ fun List<Item>.stacks(): List<List<Item>> = groupBy { it.series?.trim()?.lowerca
 
 fun List<Item>.inOrder() = sortedWith(compareBy({ it.seriesNumber?.toFloatOrNull() ?: Float.MAX_VALUE }, { it.book.published.ifEmpty { "9999" } }))
 
-/** In order, and with a number for each: its own, or the next free one. */
+/** With a number for each: its own, or the next free one, as they come. */
 fun List<Item>.numbered(): List<Pair<Item, String>> {
     val free = generateSequence(1) { it + 1 }.map { "$it" }.filter { n -> none { it.seriesNumber == n } }.iterator()
-    return sortedBy { it.book.published.ifEmpty { "9999" } }.map { it to (it.seriesNumber ?: free.next()) }.sortedBy { it.second.toFloatOrNull() ?: Float.MAX_VALUE }
+    return map { it to (it.seriesNumber ?: free.next()) }.sortedBy { it.second.toFloatOrNull() ?: Float.MAX_VALUE }
 }
 
 object LibraryJson {

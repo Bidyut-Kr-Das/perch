@@ -197,7 +197,7 @@ fun LibraryScreen(scan: () -> Unit, sheet: (SheetKind) -> Unit) {
     LazyVerticalGrid(
         GridCells.Fixed(3),
         Modifier.fillMaxSize().statusBarsPadding(),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 110.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = if (chosen == null) 110.dp else 190.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -218,10 +218,12 @@ fun LibraryScreen(scan: () -> Unit, sheet: (SheetKind) -> Unit) {
         if (lib.needsCode) item("code", span = { GridItemSpan(3) }) { AccessCode(d.code.isNotEmpty(), lib::useCode) }
         val used = Status.entries.filter { s -> d.items.any { it.status == s } }
         if (d.items.size > 1) item("filters", span = { GridItemSpan(3) }) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (used.size > 1) {
-                    Pick("All", filter == null) { filter = null }
-                    used.forEach { s -> Pick(s.label, filter == s) { filter = if (filter == s) null else s } }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (used.size > 1) {
+                        Pick("All", filter == null) { filter = null }
+                        used.forEach { s -> Pick(s.label, filter == s) { filter = if (filter == s) null else s } }
+                    }
                 }
                 Pick("Select", chosen != null) { chosen = if (chosen == null) emptySet() else null }
             }
@@ -270,14 +272,14 @@ fun LibraryScreen(scan: () -> Unit, sheet: (SheetKind) -> Unit) {
     }
 }
 
-/** A ring on every book while choosing, filled on the chosen ones. */
+/** A ring on every book while choosing; the chosen ones show their place, which becomes their number. */
 @Composable
 private fun Mark(chosen: Set<Long>?, books: List<Item>, modifier: Modifier) {
     if (chosen == null) return
     val on = books.all { it.book.id in chosen }
     Box(modifier.padding(6.dp).size(24.dp).clip(CircleShape).background(if (on) Amber else Color.Black.copy(alpha = 0.5f)).border(2.dp, if (on) Amber else Color.White, CircleShape)
         .semantics { contentDescription = if (on) "Selected" else "Not selected" }, contentAlignment = Alignment.Center) {
-        if (on) T("✓", size = 14.sp, weight = 700, color = Color.Black)
+        if (on) T("${chosen.indexOf(books.first().book.id) + 1}", size = 14.sp, weight = 700, color = Color.Black)
     }
 }
 

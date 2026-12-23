@@ -291,7 +291,7 @@ fun SeriesSheet(name: String, sheet: (SheetKind) -> Unit, close: () -> Unit, say
 @Composable
 fun MakeSeriesSheet(ids: Set<Long>, close: () -> Unit, say: Say) {
     val lib = LocalContext.current.library
-    val books = remember { lib.data.items.filter { it.book.id in ids }.numbered() }
+    val books = remember { ids.mapNotNull { id -> lib.data.items.firstOrNull { it.book.id == id } }.numbered() }
     var name by remember {
         val known = books.mapNotNull { it.first.series }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key.orEmpty()
         mutableStateOf(TextFieldValue(known, TextRange(known.length)))

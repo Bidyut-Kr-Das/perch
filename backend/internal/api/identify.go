@@ -3,8 +3,10 @@ package api
 import (
 	"io"
 	"net/http"
+	"strconv"
 
 	"perch/backend/internal/identify"
+	"perch/backend/internal/store"
 )
 
 func (d Deps) identify(w http.ResponseWriter, r *http.Request) {
@@ -21,6 +23,15 @@ func (d Deps) identify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+// covers lists the pictures the reader can choose from.
+func (d Deps) covers(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	b, err := store.Book(r.Context(), d.DB, id)
+	if !failed(w, r, err) {
+		writeJSON(w, http.StatusOK, d.Identify.OtherCovers(r.Context(), b))
+	}
 }
 
 // identifyPhoto takes the JPEG itself as the body. The photo is not kept.

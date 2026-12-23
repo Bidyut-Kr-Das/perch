@@ -151,7 +151,7 @@ func (o OpenLibrary) Search(ctx context.Context, q Query) ([]Candidate, error) {
 			c.Published = strconv.Itoa(d.Year)
 		}
 		if d.Cover > 0 {
-			c.CoverURL = fmt.Sprintf("https://covers.openlibrary.org/b/id/%d-L.jpg", d.Cover)
+			c.CoverURL = openLibraryCover(d.Cover)
 		}
 		if len(c.Genres) > maxGenres {
 			c.Genres = c.Genres[:maxGenres]
@@ -159,6 +159,10 @@ func (o OpenLibrary) Search(ctx context.Context, q Query) ([]Candidate, error) {
 		cs = append(cs, c)
 	}
 	return cs, nil
+}
+
+func openLibraryCover(id int) string {
+	return fmt.Sprintf("https://covers.openlibrary.org/b/id/%d-L.jpg", id)
 }
 
 var client = &http.Client{Timeout: 4 * time.Second}

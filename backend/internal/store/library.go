@@ -29,6 +29,7 @@ type Shelf struct {
 	FinishedOn   *string            `json:"finishedOn"`
 	Series       *string            `json:"series"`
 	SeriesNumber *string            `json:"seriesNumber"`
+	Cover        *string            `json:"cover"` // the reader's own choice, instead of the book's
 	Book         identify.Candidate `json:"book"`
 }
 
@@ -40,6 +41,7 @@ type Patch struct {
 	StartedOn            *string
 	FinishedOn           *string
 	Series, SeriesNumber *string
+	Cover                *string
 }
 
 // ApplyStatus fills in the dates nobody should have to type.
@@ -58,13 +60,13 @@ func ApplyStatus(s Shelf, status, today string) Shelf {
 
 // shelves reads user_books as u with their books. Every caller limits it to one user.
 func shelves(ctx context.Context, db querier, userID int64, and string, args ...any) ([]Shelf, error) {
-	rows, err := db.Query(ctx, `select u.id, u.book_id, u.status, u.current_page, u.rating, u.started_on::text, u.finished_on::text, u.series, u.series_number, `+bookColumns+`
+	rows, err := db.Query(ctx, `select u.id, u.book_id, u.status, u.current_page, u.rating, u.started_on::text, u.finished_on::text, u.series, u.series_number, u.cover_key, `+bookColumns+`
 		from user_books u join books b on b.id = u.book_id where u.user_id = $1 `+and, append([]any{userID}, args...)...)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (s Shelf, err error) {
-		return s, row.Scan(append([]any{&s.ID, &s.BookID, &s.Status, &s.CurrentPage, &s.Rating, &s.StartedOn, &s.FinishedOn, &s.Series, &s.SeriesNumber}, bookFields(&s.Book)...)...)
+		return s, row.Scan(append([]any{&s.ID, &s.BookID, &s.Status, &s.CurrentPage, &s.Rating, &s.StartedOn, &s.FinishedOn, &s.Series, &s.SeriesNumber, &s.Cover}, bookFields(&s.Book)...)...)
 	})
 }
 
@@ -123,7 +125,7 @@ func UpdateShelf(ctx context.Context, db *pgxpool.Pool, userID, id int64, p Patc
 			}
 		}
 		for _, f := range []struct{ to, from **string }{
-			{&s.StartedOn, &p.StartedOn}, {&s.FinishedOn, &p.FinishedOn}, {&s.Series, &p.Series}, {&s.SeriesNumber, &p.SeriesNumber},
+			{&s.StartedOn, &p.StartedOn}, {&s.FinishedOn, &p.FinishedOn}, {&s.Series, &p.Series}, {&s.SeriesNumber, &p.SeriesNumber}, {&s.Cover, &p.Cover},
 		} {
 			if *f.from != nil {
 				if *f.to = *f.from; **f.from == "" {
@@ -132,7 +134,7 @@ func UpdateShelf(ctx context.Context, db *pgxpool.Pool, userID, id int64, p Patc
 			}
 		}
 		_, err = tx.Exec(ctx, `update user_books set status = $3, current_page = $4, rating = $5, started_on = $6::text::date, finished_on = $7::text::date,
-			series = $8, series_number = $9, updated_at = now() where user_id = $1 and id = $2`, userID, id, s.Status, s.CurrentPage, s.Rating, s.StartedOn, s.FinishedOn, s.Series, s.SeriesNumber)
+			series = $8, series_number = $9, cover_key = $10, updated_at = now() where user_id = $1 and id = $2`, userID, id, s.Status, s.CurrentPage, s.Rating, s.StartedOn, s.FinishedOn, s.Series, s.SeriesNumber, s.Cover)
 		return err
 	})
 	return s, err

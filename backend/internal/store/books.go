@@ -47,6 +47,18 @@ func FindByTitleAuthor(ctx context.Context, db querier, title, author string) ([
 		select 1 from book_authors ba join authors a on a.id = ba.author_id where ba.book_id = b.id and lower(a.name) = lower($2)))`, title, author)
 }
 
+// Book returns ErrNotFound for an id nobody has.
+func Book(ctx context.Context, db querier, id int64) (identify.Candidate, error) {
+	found, err := findBooks(ctx, db, "b.id = $1", id)
+	if err == nil && len(found) == 0 {
+		err = ErrNotFound
+	}
+	if err != nil {
+		return identify.Candidate{}, err
+	}
+	return found[0], nil
+}
+
 // Books is the stored books as identify wants them.
 type Books struct{ DB *pgxpool.Pool }
 

@@ -32,9 +32,10 @@ Everything except `/health` and `POST /v1/devices` needs `Authorization: Bearer 
 | `POST /v1/devices` | `{secret}`, 32 random bytes in base64url. Registers the phone; repeating it is safe. |
 | `POST /v1/identify` | `{barcode?, blocks:[{text, top, left, height}]}`. Answers `{stage, candidates, series?, seriesNumber?}`, each candidate with a `bookId`; stage -1 is nothing found. |
 | `POST /v1/identify/photo` | A JPEG of the cover, up to 2 MB, when `identify` answered `photo: true`. Gemini reads it. Same answer as `identify`. |
+| `GET /v1/books/{id}/covers` | Addresses of every cover the book databases have for this book, its own first. |
 | `GET /v1/library` | The caller's books, newest first. |
 | `POST /v1/library` | `{bookId, status?, series?, seriesNumber?}`. 201 when added, 200 when it was already there. |
-| `PATCH` or `POST /v1/library/{id}` | Any of `status`, `currentPage`, `rating`, `startedOn`, `finishedOn`, `series`, `seriesNumber`. Rating 0 or an empty text clears it. |
+| `PATCH` or `POST /v1/library/{id}` | Any of `status`, `currentPage`, `rating`, `startedOn`, `finishedOn`, `series`, `seriesNumber`, `cover` (one of the addresses above). Rating 0 or an empty text clears it. |
 | `DELETE /v1/library/{id}` | 204 |
 
 Statuses: `want`, `reading`, `read`, `on_hold`, `dropped`.

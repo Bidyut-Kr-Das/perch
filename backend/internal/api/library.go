@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"perch/backend/internal/auth"
+	"perch/backend/internal/identify"
 	"perch/backend/internal/store"
 )
 
@@ -74,6 +75,8 @@ func (d Deps) updateLibrary(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "dates are YYYY-MM-DD")
 	case !validText(p.Series) || !validText(p.SeriesNumber):
 		writeErr(w, http.StatusBadRequest, "series is too long")
+	case p.Cover != nil && *p.Cover != "" && !identify.KnownCover(*p.Cover):
+		writeErr(w, http.StatusBadRequest, "not a cover from a book database")
 	default:
 		s, err := store.UpdateShelf(r.Context(), d.DB, auth.UserID(r.Context()), id, p, today())
 		if !failed(w, r, err) {

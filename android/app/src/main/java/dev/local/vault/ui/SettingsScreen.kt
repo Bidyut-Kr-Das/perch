@@ -7,6 +7,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,6 +40,7 @@ import dev.local.vault.data.CsvImport
 import dev.local.vault.data.CxfImport
 import dev.local.vault.repo
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(sheet: (SheetKind) -> Unit, say: (String) -> Unit) {
     val ctx = LocalContext.current
@@ -125,7 +128,8 @@ fun SettingsScreen(sheet: (SheetKind) -> Unit, say: (String) -> Unit) {
         Tile(Modifier.fillMaxWidth()) {
             T("Unlock", weight = 600)
             Gap(10)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // A button that does not fit goes to the next line whole, instead of growing taller than its neighbour.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (repo.hasBio()) {
                     Chip("Fingerprint on", onClick = { repo.disableBio(); say("Fingerprint unlock off"); tick++ })
                 } else if (act.canUseBiometric()) {
@@ -133,7 +137,7 @@ fun SettingsScreen(sheet: (SheetKind) -> Unit, say: (String) -> Unit) {
                         act.authenticate(Keystore.bioCipherForEncrypt(), "Turn on fingerprint unlock", onOk = { c -> repo.enableBio(c); say("Fingerprint unlock on"); tick++ })
                     })
                 }
-                Chip("Change master password", filled = false, onClick = { sheet(SheetKind.Password) })
+                Chip("Change password", filled = false, onClick = { sheet(SheetKind.Password) })
             }
             Gap(14)
             T("Lock after leaving the app", size = 14.sp, color = p.muted)

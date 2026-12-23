@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Perch logo: two amber owl eyes above a branch with a leaf">
+  <clipPath id="c"><rect width="64" height="64" rx="15"/></clipPath>
+  <g clip-path="url(#c)">
+    <rect width="64" height="64" fill="#000"/>
+    <circle cx="25" cy="27" r="8.5" fill="#F5B544"/>
+    <circle cx="42" cy="27" r="8.5" fill="#F5B544"/>
+    <circle cx="26" cy="28" r="3.4" fill="#0D0D0D"/>
+    <circle cx="43" cy="28" r="3.4" fill="#0D0D0D"/>
+    <path d="M90 51.5C56 50 42 51 30 56" fill="none" stroke="#F2F2F2" stroke-width="3" stroke-linecap="round"/>
+    <path d="M42 51c-1-5 2-8 6-9-1 4-2 7-6 9z" fill="#F2F2F2"/>
+  </g>
+</svg>

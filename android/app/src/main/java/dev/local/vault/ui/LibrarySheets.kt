@@ -80,6 +80,7 @@ import dev.local.vault.library.Match
 import dev.local.vault.library.Status
 import dev.local.vault.library.inOrder
 import dev.local.vault.library.numbers
+import dev.local.vault.net.Covers
 import java.io.IOException
 import java.time.LocalDate
 import kotlin.math.roundToInt
@@ -103,15 +104,19 @@ fun BookSheet(bookId: Long, close: () -> Unit, say: Say) {
     fun edit(f: (Item) -> Item) = lib.edit { d -> d.update(bookId, f) }
     val today = LocalDate.now()
 
-    Column(Modifier.heightIn(max = 640.dp).verticalScroll(rememberScrollState()).animateContentSize(calm())) {
+    if (picking) return CoverPicker(b, i.art.coverUrl, i.amazon, { picking = false }) { url ->
+        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        edit { it.copy(cover = url.takeIf { u -> u != b.coverUrl }, dirty = true) }
+    }
+    Column(Modifier.heightIn(max = tall()).verticalScroll(rememberScrollState()).animateContentSize(calm())) {
         Row {
-            Box(Modifier.press({ picking = !picking }).semantics(mergeDescendants = true) { contentDescription = "Change cover"; role = Role.Button }) {
-                Cover(i.art, 96.dp)
+            Box(Modifier.press({ picking = true }).semantics(mergeDescendants = true) { contentDescription = "Change cover"; role = Role.Button }) {
+                Cover(i.art, 124.dp)
                 Box(Modifier.align(Alignment.BottomEnd).padding(5.dp).size(26.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
                     GlyphIcon(Glyph.PHOTO, Color.White, size = 15.dp)
                 }
             }
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(18.dp))
             Column(Modifier.weight(1f)) {
                 T(b.title, size = 21.sp, weight = 700, lines = 3)
                 Gap(4)
@@ -124,21 +129,13 @@ fun BookSheet(bookId: Long, close: () -> Unit, say: Say) {
                 }
             }
         }
-        if (picking) {
-            Gap(14)
-            CoverChoices(bookId, i.art.coverUrl) { url ->
-                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                edit { it.copy(cover = url.takeIf { u -> u != b.coverUrl }, dirty = true) }
-            }
-        }
         if (about) { Gap(14); T(b.description, size = 14.sp, color = p.muted) }
-        Gap(20)
-        // All five on one line on a normal screen; a small screen or large text wraps them.
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Status.entries.forEach { s -> Pick(if (s == Status.WANT) "Want" else s.label, i.status == s, pad = 10.dp) { if (i.status != s) edit { it.withStatus(s, today) } } }
+        Gap(28)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Status.entries.forEach { s -> Pick(s.label, i.status == s, kind = s.kind) { if (i.status != s) edit { it.withStatus(s, today) } } }
         }
         if (i.status == Status.READING || i.page != null) {
-            Gap(20)
+            Gap(28)
             Progress(i.page ?: 0, b.pages) { n ->
                 val done = b.pages in 1..n && i.status != Status.READ
                 edit { it.withPage(n, today) }
@@ -148,7 +145,7 @@ fun BookSheet(bookId: Long, close: () -> Unit, say: Say) {
                 }
             }
         }
-        Gap(18)
+        Gap(24)
         Row {
             (1..5).forEach { n ->
                 val on = n <= (i.rating ?: 0)
@@ -164,11 +161,11 @@ fun BookSheet(bookId: Long, close: () -> Unit, say: Say) {
         // A book that came without its Amazon page: found while you look at it.
         LaunchedEffect(bookId) {
             if (i.amazon == null) try {
-                val url = withContext(Dispatchers.IO) { lib.ask { it.amazon(bookId) } }
+                val url = withContext(Dispatchers.IO) { Covers.recent("amazon $bookId") { listOf(lib.ask { it.amazon(bookId) }) } }.first()
                 if (url.isNotEmpty()) lib.edit { d -> d.update(bookId) { it.copy(amazon = url) } }
             } catch (e: IOException) { }
         }
-        Gap(18)
+        Gap(28)
         Button("Buy on Amazon", Modifier.fillMaxWidth(), quiet = true) { ctx.visit(i.amazon ?: b.amazonSearch) }
         Gap(8)
         T(if (advanced) "Less" else "Advanced", Modifier.press({ advanced = !advanced }).padding(vertical = 8.dp), size = 14.sp, color = p.muted, weight = 500)
@@ -407,9 +404,9 @@ fun ConfirmSheet(scanId: String, next: (String) -> Unit, close: () -> Unit, say:
         Gap(14)
     }
     when {
-        m == null -> { T(s.guess(), size = 21.sp, weight = 700, lines = 2); Gap(6); T(if (lib.online) "Looking it up" else "Waiting for internet", color = p.muted) }
+        m == null -> { T(if (lib.online) "Looking it up" else "Waiting for internet", size = 21.sp, weight = 700) }
         m.books.isEmpty() -> NotFound(m.title ?: s.guess()) { found = it }
-        else -> MatchCard(m, photo) { b, st, cover ->
+        else -> return MatchCard(m, photo, ::done) { b, st, cover ->
             lib.edit { d -> d.add(b, st, m.series, m.seriesNumber, LocalDate.now()).update(b.id) { if (it.cover == cover) it else it.copy(cover = cover, dirty = true) } }
             say("Added", null)
             done()
@@ -423,8 +420,9 @@ fun ConfirmSheet(scanId: String, next: (String) -> Unit, close: () -> Unit, say:
  * The books a scan might be. Swipe for the others; pick a status and add.
  * [photo] is the cover as it was photographed, shown until the real one arrives.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MatchCard(m: Match, photo: ImageBitmap? = null, add: (Book, Status, String?) -> Unit) {
+fun MatchCard(m: Match, photo: ImageBitmap?, remove: () -> Unit, add: (Book, Status, String?) -> Unit) {
     val ctx = LocalContext.current
     val lib = ctx.library
     val p = LocalP.current
@@ -435,6 +433,7 @@ fun MatchCard(m: Match, photo: ImageBitmap? = null, add: (Book, Status, String?)
     var status by remember(b.id) { mutableStateOf(mine?.status ?: Status.WANT) }
     var cover by remember(b.id) { mutableStateOf(mine?.cover) }
     var picking by remember(b.id) { mutableStateOf(false) }
+    if (picking) return CoverPicker(b, cover ?: b.coverUrl, b.amazon, { picking = false }) { url -> cover = url.takeIf { it != b.coverUrl } }
     HorizontalPager(pager, pageSpacing = 20.dp) { n ->
         val c = m.books[n]
         Row {
@@ -450,20 +449,20 @@ fun MatchCard(m: Match, photo: ImageBitmap? = null, add: (Book, Status, String?)
             }
         }
     }
-    Gap(8)
-    Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-        if (m.books.size > 1) T("Not this one?", Modifier.press({ scope.launch { pager.animateScrollToPage((pager.currentPage + 1) % m.books.size, animationSpec = calm()) } }).padding(vertical = 6.dp),
-            size = 14.sp, color = p.muted, weight = 500)
-        T("Amazon", Modifier.press({ ctx.visit(b.amazon.ifEmpty { b.amazonSearch }) }).padding(vertical = 6.dp), size = 14.sp, color = p.muted, weight = 500)
-        T("Other cover", Modifier.press({ picking = !picking }).padding(vertical = 6.dp), size = 14.sp, color = p.muted, weight = 500)
+    Gap(16)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (m.books.size > 1) Chip("Not this one?") { scope.launch { pager.animateScrollToPage((pager.currentPage + 1) % m.books.size, animationSpec = calm()) } }
+        Chip("Other cover") { picking = true }
+        Chip("Amazon") { ctx.visit(b.amazon.ifEmpty { b.amazonSearch }) }
     }
-    if (picking) { Gap(6); CoverChoices(b.id, cover ?: b.coverUrl) { url -> cover = url.takeIf { it != b.coverUrl } } }
-    Gap(12)
-    Row2(gap = 6.dp) {
-        listOf(Status.WANT, Status.READING, Status.READ).forEach { s -> Pick(s.label, status == s, Modifier.weight(1f)) { status = s } }
+    Gap(24)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(Status.WANT, Status.READING, Status.READ).forEach { s -> Pick(s.label, status == s, kind = s.kind) { status = s } }
     }
-    Gap(10)
+    Gap(20)
     Button(when { mine == null -> "Add"; mine.status == status && mine.cover == cover -> "In your Library"; else -> "Update" }, Modifier.fillMaxWidth()) { add(b, status, cover) }
+    Gap(10)
+    Button("Remove", Modifier.fillMaxWidth(), quiet = true, onClick = remove)
 }
 
 /** Nothing matched: the title, already filled in as read, can be corrected and searched. */

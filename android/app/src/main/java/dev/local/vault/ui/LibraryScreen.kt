@@ -1,5 +1,6 @@
 package dev.local.vault.ui
 
+import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -35,13 +37,16 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,7 +57,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -71,9 +78,15 @@ import dev.local.vault.library.Scan
 import dev.local.vault.library.Status
 import dev.local.vault.library.stacks
 import dev.local.vault.net.Covers
+import dev.local.vault.net.alike
+import dev.local.vault.net.amazonLink
+import dev.local.vault.net.editionCover
+import dev.local.vault.net.look
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Perch's one colour: the owl's eyes. */
@@ -103,35 +116,87 @@ fun Cover(b: Book, width: Dp, modifier: Modifier = Modifier, photo: ImageBitmap?
     }
 }
 
-/** Every cover there is for a book, side by side. A picture that does not load is left out. */
+private class Choice(val url: String, val art: ImageBitmap, val look: IntArray)
+
+/**
+ * Every cover there is for a book. They appear as they arrive, so none ever moves; one that looks like another already there is left out.
+ * [amazon] is the page of the reader's own edition.
+ */
 @Composable
-fun CoverChoices(bookId: Long, chosen: String, pick: (String) -> Unit) {
+fun CoverPicker(b: Book, chosen: String, amazon: String?, done: () -> Unit, pick: (String) -> Unit) {
     val ctx = LocalContext.current
     val lib = ctx.library
     val p = LocalP.current
-    val px = with(LocalDensity.current) { 72.dp.roundToPx() }
-    var urls by remember(bookId) { mutableStateOf<List<String>?>(null) }
-    var offline by remember(bookId) { mutableStateOf(false) }
-    LaunchedEffect(bookId) { try { urls = withContext(Dispatchers.IO) { lib.ask { it.covers(bookId) } } } catch (e: IOException) { offline = true } }
-    val found = urls
-    if (offline || found != null && found.size < 2) { T(if (offline) "No connection" else "No other covers", size = 14.sp, color = p.muted); return }
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val place = Modifier.width(72.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp))
-        if (found == null) repeat(4) { Box(place.background(p.raised)) }
-        else found.forEachIndexed { n, url ->
-            key(url) {
-                var art by remember { mutableStateOf(Covers.cached(url, px)?.asImageBitmap()) }
-                var missing by remember { mutableStateOf(false) }
-                LaunchedEffect(Unit) { if (art == null) { art = withContext(coverLoads) { Covers.load(ctx, url, px) }?.asImageBitmap(); missing = art == null } }
-                val edge = if (url == chosen) Modifier.border(3.dp, Amber, RoundedCornerShape(6.dp)) else Modifier
-                if (!missing) Box(Modifier.press({ if (art != null) pick(url) }).then(place).background(p.raised).semantics { contentDescription = "Cover ${n + 1}"; selected = url == chosen }) {
-                    art?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                    Box(Modifier.fillMaxSize().then(edge))
+    val scope = rememberCoroutineScope()
+    val px = with(LocalDensity.current) { 120.dp.roundToPx() }
+    val choices = remember(b.id) { mutableStateListOf<Choice>() }
+    var loading by remember(b.id) { mutableStateOf(true) }
+    var pasting by remember(b.id) { mutableStateOf(false) }
+    var note by remember(b.id) { mutableStateOf<String?>(null) }
+    suspend fun load(url: String) = withContext(coverLoads) { Covers.load(ctx, url, px)?.let { Choice(url, it.asImageBitmap(), it.look()) } }
+    LaunchedEffect(b.id) {
+        load(chosen)?.let(choices::add) // first, so that it is never the one left out
+        val asked = mutableSetOf(chosen)
+        var offline = false
+        coroutineScope {
+            fun show(urls: List<String>) = urls.filter(asked::add).forEach { url ->
+                // Audiobooks, box sets and "No image" pictures are square or wide.
+                launch { load(url)?.let { c -> if (c.art.width < c.art.height && choices.none { alike(it.look, c.look) }) choices += c } }
+            }
+            show(listOfNotNull(editionCover(amazon)))
+            // Two places at once; when one fails, the other still counts.
+            launch { try { show(withContext(Dispatchers.IO) { Covers.recent(b.amazonSearch) { Covers.searchAmazon(b.amazonSearch, b.title) } }) } catch (e: IOException) { } }
+            launch { try { show(withContext(Dispatchers.IO) { Covers.recent("covers ${b.id}") { lib.ask { it.covers(b.id) } } }) } catch (e: IOException) { offline = true } }
+        }
+        if (choices.size < 2) note = if (offline) "No connection" else "No other covers"
+        loading = false
+    }
+    fun paste() {
+        val text = ctx.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
+        if (amazonLink(text) == null) { note = "In Amazon, open the book you want and copy its link. Then tap here again."; return }
+        pasting = true
+        note = null
+        scope.launch {
+            try {
+                val c = withContext(Dispatchers.IO) { Covers.onAmazon(text) }?.let { load(it) }
+                if (c == null) note = "No cover found at that link" else {
+                    choices.removeAll { alike(it.look, c.look) }
+                    choices.add(0, c)
+                    pick(c.url)
                 }
+            } catch (e: IOException) { note = "No connection" }
+            pasting = false
+        }
+    }
+    Row2 {
+        T("Choose a cover", Modifier.weight(1f), size = 21.sp, weight = 700)
+        Chip("Done", onClick = done)
+    }
+    Gap(16)
+    Column(Modifier.heightIn(max = tall() - 150.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // null is a place still being filled.
+        (choices + List(if (loading) 3 - choices.size % 3 else 0) { null }).chunked(3).forEach { row ->
+            Row2(gap = 12.dp) {
+                row.forEach { c ->
+                    val on = c != null && c.url == chosen
+                    Box(
+                        Modifier.weight(1f).aspectRatio(2f / 3f).press(c?.let { { pick(it.url) } }).clip(RoundedCornerShape(10.dp)).background(p.raised)
+                            .then(if (on) Modifier.border(3.dp, Amber, RoundedCornerShape(10.dp)) else Modifier)
+                            .semantics { if (c != null) { contentDescription = "Cover ${choices.indexOf(c) + 1}"; selected = on; role = Role.RadioButton } },
+                    ) { if (c != null) Image(c.art, null, Modifier.fillMaxSize().padding(if (on) 3.dp else 0.dp).clip(RoundedCornerShape(if (on) 7.dp else 10.dp)), contentScale = ContentScale.Crop) }
+                }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
+    note?.let { Gap(14); T(it, size = 14.sp, color = p.muted) }
+    // The last resort, so only once everything else is there.
+    if (!loading) T(if (pasting) "Getting the cover..." else "Not here? Paste its Amazon link", Modifier.press(if (pasting) null else ::paste).padding(top = 14.dp, bottom = 4.dp), size = 14.sp, color = p.muted, weight = 500)
 }
+
+/** How high a drawer may grow. */
+@Composable
+fun tall() = (LocalConfiguration.current.screenHeightDp * 0.8f).dp
 
 private val cloth = listOf(0xFF1E3B5A, 0xFF3A4A3C, 0xFF6B3B1F, 0xFF7A1F2B, 0xFF4A3B66, 0xFF2F5A57, 0xFF5A4A1E, 0xFF3F4450)
 
@@ -222,7 +287,7 @@ fun LibraryScreen(scan: () -> Unit, sheet: (SheetKind) -> Unit, choosing: (Boole
         if (used.size > 1) item("filters", span = { GridItemSpan(3) }) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Pick("All", filter == null) { filter = null }
-                used.forEach { s -> Pick(s.label, filter == s) { filter = if (filter == s) null else s } }
+                used.forEach { s -> Pick(s.label, filter == s, kind = s.kind) { filter = if (filter == s) null else s } }
             }
         }
         if (filter == null && d.scans.isNotEmpty()) item("scans", span = { GridItemSpan(3) }) {
@@ -361,22 +426,33 @@ fun Waiting(s: Scan, open: () -> Unit) {
         }
         Spacer(Modifier.width(10.dp))
         Column {
-            T(b?.title ?: s.guess(), Modifier.width(120.dp), size = 14.sp, weight = 600, lines = 1)
-            T(when { m == null -> if (lib.online) "Looking" else "Waiting"; b == null -> "Not found"; else -> "Add?" }, size = 13.sp, color = if (b != null) Amber else p.muted)
+            T(b?.title ?: m?.title ?: "New book", Modifier.width(120.dp), size = 14.sp, weight = 600, lines = 1)
+            T(when { m == null -> if (lib.online) "Looking it up" else "Waiting"; b == null -> "Not found"; else -> "Add?" }, size = 13.sp, color = if (b != null) Amber else p.muted)
         }
     }
 }
 
-/** The largest line on the cover is usually the title. */
+/** The largest line on the cover is often the title: good enough to start a search from, not to show as one. */
 fun Scan.guess() = blocks.maxByOrNull { it.height }?.text ?: "Book"
 
-/** One of several choices; the chosen one is solid. */
+/** The colours of the Track cards, one per status. */
+val Status.kind get() = when (this) {
+    Status.WANT -> Kind.METRO
+    Status.READING -> Kind.PAY
+    Status.READ -> Kind.SPENT
+    Status.ON_HOLD -> Kind.PASS
+    Status.DROPPED -> Kind.LOAN
+}
+
+/** One of several choices, a pill; the chosen one is solid. */
 @Composable
-fun Pick(text: String, on: Boolean, modifier: Modifier = Modifier, pad: Dp = 13.dp, onClick: () -> Unit) {
+fun Pick(text: String, on: Boolean, modifier: Modifier = Modifier, kind: Kind? = null, onClick: () -> Unit) {
     val p = LocalP.current
-    val bg by androidx.compose.animation.animateColorAsState(if (on) p.fg else p.raised, calm(), label = "pickBg")
-    val ink by androidx.compose.animation.animateColorAsState(if (on) p.onFg else p.muted, calm(), label = "pickInk")
-    Box(modifier.press(onClick).clip(RoundedCornerShape(10.dp)).background(bg).semantics { selected = on; role = Role.RadioButton }.padding(horizontal = pad, vertical = 12.dp), contentAlignment = Alignment.Center) {
+    val solid = kind?.ink() ?: p.fg
+    val bg by androidx.compose.animation.animateColorAsState(if (on) solid else if (kind != null) solid.copy(alpha = 0.35f) else p.raised, calm(), label = "pickBg")
+    // On a solid colour, whichever of black and white reads better.
+    val ink by androidx.compose.animation.animateColorAsState(if (on) (if (solid.luminance() > 0.18f) Color.Black else Color.White) else if (kind != null) p.fg else p.muted, calm(), label = "pickInk")
+    Box(modifier.press(onClick).clip(CircleShape).background(bg).semantics { selected = on; role = Role.RadioButton }.padding(horizontal = 16.dp, vertical = 11.dp), contentAlignment = Alignment.Center) {
         T(text, size = 14.sp, weight = 600, color = ink, lines = 1)
     }
 }

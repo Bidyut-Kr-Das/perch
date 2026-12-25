@@ -2,6 +2,21 @@
 
 What is new in each version of Perch, newest first. The text under a version becomes its release note on GitHub.
 
+## 0.4.0 (unreleased)
+
+### New
+
+- **Covers from Amazon:** tap a book's cover and Perch finds the editions Amazon sells by itself. If yours is still not there, paste its Amazon link.
+
+### Better
+
+- Covers are shown in a large grid, and the same cover is no longer listed several times.
+- The book drawer is taller and calmer, and each status has its own colour.
+
+### Fixed
+
+- A book that is being looked up no longer shows random words from its cover as its title.
+
 ## 0.3.0 (2026-12-23)
 
 ### New

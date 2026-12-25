@@ -49,6 +49,9 @@ func (p *Pipeline) OtherCovers(ctx context.Context, c Candidate) []string {
 			return urls, err
 		})
 	}
+	if p.Amazon != nil { // before Open Library, whose many editions would fill the list
+		jobs = append(jobs, func() ([]string, error) { return p.Amazon.covers(c.ISBNs), nil })
+	}
 	for _, s := range p.Sources {
 		if o, ok := s.(OpenLibrary); ok && c.OpenLibraryID != "" {
 			jobs = append(jobs, func() ([]string, error) { return o.editionCovers(ctx, c.OpenLibraryID) })
@@ -102,11 +105,11 @@ func (o OpenLibrary) editionCovers(ctx context.Context, work string) (urls []str
 	return urls, err
 }
 
-// KnownCover: a cover from one of the book databases, and from nowhere else on the internet.
+// KnownCover: a cover from one of the book databases or Amazon, and from nowhere else on the internet.
 func KnownCover(address string) bool {
 	u, err := url.Parse(address)
 	return err == nil && u.Scheme == "https" && len(address) <= 1000 &&
-		(u.Host == "books.google.com" || u.Host == "covers.openlibrary.org" || strings.HasSuffix(u.Host, ".mzstatic.com"))
+		(u.Host == "books.google.com" || u.Host == "covers.openlibrary.org" || u.Host == "m.media-amazon.com" || strings.HasSuffix(u.Host, ".mzstatic.com"))
 }
 
 // Sharpen gives the new books among cs a better cover where Apple has the same book. One search serves them all.

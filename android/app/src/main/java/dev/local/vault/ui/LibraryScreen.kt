@@ -146,6 +146,9 @@ private fun PlainCover(title: String, width: Dp) {
 
 fun authorsOf(b: Book) = b.authors.take(2).joinToString(", ")
 
+/** The two tags a book can carry, with [Item.owned] for each. */
+val Ownership = listOf("Owned" to true, "Wishlist" to false)
+
 /** "Farseer 3". */
 fun seriesOf(series: String?, number: String?) = series?.let { if (number == null) it else "$it $number" }
 
@@ -155,7 +158,12 @@ fun LibraryScreen(scan: () -> Unit, sheet: (SheetKind) -> Unit, choosing: (Boole
     val p = LocalP.current
     val d = lib.data
     var filter by rememberSaveable { mutableStateOf<Status?>(null) }
-    if (d.items.none { it.status == filter }) filter = null
+    var owned by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    // Owned and Wishlist are only offered while there are books of both kinds.
+    val both = d.items.any { it.owned } && d.items.any { !it.owned }
+    if (!both) owned = null
+    val items = d.items.filter { owned == null || it.owned == owned }
+    if (items.none { it.status == filter }) filter = null
 
     // Fresh on every visit, and again while something still waits to be sent or looked up.
     LaunchedEffect(Unit) {
@@ -183,9 +191,9 @@ fun LibraryScreen(scan: () -> Unit, sheet: (SheetKind) -> Unit, choosing: (Boole
         return
     }
 
-    val reading = d.items.filter { it.status == Status.READING }
+    val reading = items.filter { it.status == Status.READING }
     // Without a filter the books being read are at the top; in the grid they only show as part of a series.
-    val grid = when (filter) { null -> d.items.stacks().filter { s -> s.any { it.status != Status.READING } }; else -> d.items.filter { it.status == filter }.stacks() }
+    val grid = when (filter) { null -> items.stacks().filter { s -> s.any { it.status != Status.READING } }; else -> items.filter { it.status == filter }.stacks() }
     // Null: not choosing books for a series.
     var chosen by remember { mutableStateOf<Set<Long>?>(null) }
     BackHandler(chosen != null) { chosen = null }
@@ -218,11 +226,15 @@ fun LibraryScreen(scan: () -> Unit, sheet: (SheetKind) -> Unit, choosing: (Boole
             }
         }
         if (lib.needsCode) item("code", span = { GridItemSpan(3) }) { AccessCode(d.code.isNotEmpty(), lib::useCode) }
-        val used = Status.entries.filter { s -> d.items.any { it.status == s } }
-        if (used.size > 1) item("filters", span = { GridItemSpan(3) }) {
+        val used = Status.entries.filter { s -> items.any { it.status == s } }
+        if (used.size > 1 || both) item("filters", span = { GridItemSpan(3) }) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Pick("All", filter == null) { filter = null }
-                used.forEach { s -> Pick(s.label, filter == s) { filter = if (filter == s) null else s } }
+                Pick("All", filter == null && owned == null) { filter = null; owned = null }
+                if (both) {
+                    Ownership.forEach { (label, o) -> Pick(label, owned == o) { owned = if (owned == o) null else o } }
+                    Spacer(Modifier.width(6.dp)) // the statuses are a second, separate choice
+                }
+                if (used.size > 1) used.forEach { s -> Pick(s.label, filter == s) { filter = if (filter == s) null else s } }
             }
         }
         if (filter == null && d.scans.isNotEmpty()) item("scans", span = { GridItemSpan(3) }) {

@@ -62,6 +62,17 @@ func TestLibraryFlow(t *testing.T) {
 		}
 	}
 
+	// On the wishlist until tagged as owned; a patch that does not mention it leaves it alone.
+	if code := call(t, h, "PATCH", path, a, `{"owned":true}`, &patched); code != 200 || first.Owned || !patched.Owned || !list(a)[0].Owned {
+		t.Fatalf("owned: %d %+v", code, patched)
+	}
+	if code := call(t, h, "PATCH", path, a, `{"currentPage":120}`, &patched); code != 200 || !patched.Owned {
+		t.Fatalf("owned forgotten: %d %+v", code, patched)
+	}
+	if code := call(t, h, "PATCH", path, a, `{"owned":false}`, &patched); code != 200 || patched.Owned {
+		t.Fatalf("back on the wishlist: %d %+v", code, patched)
+	}
+
 	// Another cover, only for this person, and only from the book databases.
 	const cover = "https://covers.openlibrary.org/b/id/12850696-L.jpg"
 	if code := call(t, h, "PATCH", path, a, `{"cover":"`+cover+`"}`, &patched); code != 200 || patched.Cover == nil || *patched.Cover != cover || *list(a)[0].Cover != cover {

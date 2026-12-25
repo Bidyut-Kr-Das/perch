@@ -120,6 +120,20 @@ class LibraryTest {
     }
 
     @Test
+    fun ownedOrWishlist() {
+        val i = item(1)
+        assertFalse(i.owned) // on the wishlist until tagged
+        val mine = i.copy(owned = true, dirty = true)
+        assertTrue(LibraryJson.personal(mine).getBoolean("owned"))
+        assertFalse(LibraryJson.personal(i).getBoolean("owned")) // sent too, so the tag can be taken off
+        assertTrue(LibraryJson.decode(LibraryJson.encode(lib(mine))).items.single().owned)
+        assertTrue(LibraryJson.shelf("""[{"id":7,"status":"want","owned":true,"book":{"bookId":3,"title":"Circe"}}]""").single().owned)
+        // It survives a sync that is not finished, and a restore on another phone.
+        assertTrue(lib(mine).merge(listOf(i)).items.single().owned)
+        assertTrue(i.fill(mine).owned)
+    }
+
+    @Test
     fun severalBooksBecomeASeries() {
         fun part(id: Long, year: String, number: String? = null, series: String? = null) =
             item(id).copy(book = book(id).copy(published = year), series = series, seriesNumber = number)

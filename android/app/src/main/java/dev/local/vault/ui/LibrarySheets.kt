@@ -137,6 +137,10 @@ fun BookSheet(bookId: Long, close: () -> Unit, say: Say) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Status.entries.forEach { s -> Pick(if (s == Status.WANT) "Want" else s.label, i.status == s, pad = 10.dp) { if (i.status != s) edit { it.withStatus(s, today) } } }
         }
+        Gap(6)
+        Row2(gap = 5.dp) {
+            Ownership.forEach { (label, o) -> Pick(label, i.owned == o, pad = 10.dp) { if (i.owned != o) edit { it.copy(owned = o, dirty = true) } } }
+        }
         if (i.status == Status.READING || i.page != null) {
             Gap(20)
             Progress(i.page ?: 0, b.pages) { n ->

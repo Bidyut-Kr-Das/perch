@@ -13,7 +13,7 @@ go test ./...          # database tests run in their own throwaway schema and sk
 ```
 
 Database changes are numbered SQL files in `internal/store/migrations`. Add a new one; never edit one that has been applied.
-
+ 
 ## Deploy to Vercel
 
 1. New project from this repository, Root Directory `backend`, Framework Preset Go.

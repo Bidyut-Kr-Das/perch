@@ -176,7 +176,7 @@ fun SettingsScreen(sheet: (SheetKind) -> Unit, say: (String) -> Unit) {
             Gap(6)
             T(
                 "Perch ${ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName}. Passwords, loans and spending never leave this phone, except in the encrypted backup you place in Drive. " +
-                    "Only the Library uses the internet: it sends the text on a scanned cover, and keeps your list of books on the server. Google's text reader works on the phone and reports only its own usage statistics. " +
+                    "Only the Library uses the internet: it sends the text on a scanned cover, and keeps your list of books on the server. When you choose a cover, it searches Amazon for the title. Google's text reader works on the phone and reports only its own usage statistics. " +
                     "Passwords are encrypted with AES-256-GCM under a key that only your fingerprint, master password (Argon2id) or recovery code can open. " +
                     "Loans are encrypted with a hardware key that works without unlocking, so reminders keep working. " +
                     "Not protected: a rooted or infected phone while the vault is open.",

@@ -78,10 +78,13 @@ func TestLibraryFlow(t *testing.T) {
 	if code := call(t, h, "PATCH", path, a, `{"cover":"`+cover+`"}`, &patched); code != 200 || patched.Cover == nil || *patched.Cover != cover || *list(a)[0].Cover != cover {
 		t.Fatalf("cover: %d %+v", code, patched)
 	}
-	for _, bad := range []string{"http://covers.openlibrary.org/a.jpg", "https://evil.example/a.jpg", "https://covers.openlibrary.org.evil.example/a.jpg", "https://evilmzstatic.com/a.jpg", "file:///a"} {
+	for _, bad := range []string{"http://covers.openlibrary.org/a.jpg", "https://evil.example/a.jpg", "https://covers.openlibrary.org.evil.example/a.jpg", "https://evilmzstatic.com/a.jpg", "https://evil.media-amazon.com/a.jpg", "file:///a"} {
 		if code := call(t, h, "PATCH", path, a, `{"cover":"`+bad+`"}`, nil); code != 400 {
 			t.Errorf("%s: %d", bad, code)
 		}
+	}
+	if code := call(t, h, "PATCH", path, a, `{"cover":"https://m.media-amazon.com/images/I/61hyHms-ETL._SL800_.jpg"}`, nil); code != 200 {
+		t.Errorf("amazon cover: %d", code)
 	}
 	var cleared store.Shelf
 	if code := call(t, h, "PATCH", path, a, `{"cover":""}`, &cleared); code != 200 || cleared.Cover != nil {

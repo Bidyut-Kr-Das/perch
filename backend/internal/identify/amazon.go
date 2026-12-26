@@ -20,15 +20,7 @@ func (a Amazon) Link(ctx context.Context, scanned string, isbns []string) string
 	if id := isbn10(scanned); id != "" && a.status(ctx, id) != http.StatusNotFound {
 		return amazonIndia + "/dp/" + id
 	}
-	var ids []string
-	// Printed in India, then in English.
-	for _, group := range [][]string{{"97881", "97893"}, {"9780", "9781"}} {
-		for _, n := range isbns {
-			if n != scanned && len(ids) < 8 && slices.ContainsFunc(group, func(p string) bool { return strings.HasPrefix(n, p) }) {
-				ids = append(ids, isbn10(n))
-			}
-		}
-	}
+	ids := editions(slices.DeleteFunc(slices.Clone(isbns), func(n string) bool { return n == scanned }), 8)
 	sold := make([]bool, len(ids))
 	var wg sync.WaitGroup
 	for i, id := range ids {
@@ -39,6 +31,26 @@ func (a Amazon) Link(ctx context.Context, scanned string, isbns []string) string
 		return amazonIndia + "/dp/" + ids[i]
 	}
 	return ""
+}
+
+// editions are the ids of at most limit editions: those printed in India, then those in English.
+func editions(isbns []string, limit int) (ids []string) {
+	for _, group := range [][]string{{"97881", "97893"}, {"9780", "9781"}} {
+		for _, n := range isbns {
+			if len(ids) < limit && slices.ContainsFunc(group, func(p string) bool { return strings.HasPrefix(n, p) }) {
+				ids = append(ids, isbn10(n))
+			}
+		}
+	}
+	return ids
+}
+
+// covers are not checked: an edition without a picture answers with a single pixel, which the phone leaves out.
+func (a Amazon) covers(isbns []string) (urls []string) {
+	for _, id := range editions(isbns, 20) {
+		urls = append(urls, "https://m.media-amazon.com/images/P/"+id+".01._SCLZZZZZZZ_.jpg")
+	}
+	return urls
 }
 
 // status is 0 without an answer. Only the answer's first line matters, so the page itself is not read.

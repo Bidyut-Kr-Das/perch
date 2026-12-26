@@ -8,6 +8,7 @@ captures/
 .idea/
 *.iml
 local.properties
+gradle-daemon-jvm.properties
 
 # Built apps
 *.apk

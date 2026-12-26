@@ -13,7 +13,7 @@ go test ./...          # database tests run in their own throwaway schema and sk
 ```
 
 Database changes are numbered SQL files in `internal/store/migrations`. Add a new one; never edit one that has been applied.
-
+ 
 ## Deploy to Vercel
 
 1. New project from this repository, Root Directory `backend`, Framework Preset Go.
@@ -36,7 +36,7 @@ Everything except `/health` and `POST /v1/devices` needs `Authorization: Bearer 
 | `GET /v1/books/{id}/amazon` | `{url}`: the amazon.in page of an edition that is sold, or empty. `identify` gives the same for its best match, as `amazon`. |
 | `GET /v1/library` | The caller's books, newest first. |
 | `POST /v1/library` | `{bookId, status?, series?, seriesNumber?}`. 201 when added, 200 when it was already there. |
-| `PATCH` or `POST /v1/library/{id}` | Any of `status`, `currentPage`, `rating`, `startedOn`, `finishedOn`, `series`, `seriesNumber`, `cover` (one of the addresses above). Rating 0 or an empty text clears it. |
+| `PATCH` or `POST /v1/library/{id}` | Any of `status`, `currentPage`, `rating`, `startedOn`, `finishedOn`, `series`, `seriesNumber`, `cover` (one of the addresses above), `owned` (true, or false for the wishlist). Rating 0 or an empty text clears it. |
 | `DELETE /v1/library/{id}` | 204 |
 
 Statuses: `want`, `reading`, `read`, `on_hold`, `dropped`.

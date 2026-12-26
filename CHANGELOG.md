@@ -7,6 +7,7 @@ What is new in each version of Perch, newest first. The text under a version bec
 ### New
 
 - **Covers from Amazon:** tap a book's cover and Perch finds the editions Amazon sells by itself. If yours is still not there, paste its Amazon link.
+- **Owned or Wishlist:** tag a book as one you own, on its page. The Library can then show only the books you own, or only your wishlist.
 
 ### Better
 

@@ -47,6 +47,8 @@ data class Item(
     val cover: String? = null,
     /** The page of this very edition. shortcut: only on this phone, another phone finds it again; needs a column on the server to follow the reader. */
     val amazon: String? = null,
+    /** Owned, or else on the wishlist. */
+    val owned: Boolean = false,
 ) {
     /** The book with the cover to show. */
     val art get() = if (cover == null) book else book.copy(coverUrl = cover)
@@ -64,6 +66,7 @@ data class Item(
         page = page ?: there.page, rating = rating ?: there.rating, started = started ?: there.started,
         finished = finished ?: there.finished.takeIf { status == Status.READ },
         series = series ?: there.series, seriesNumber = seriesNumber ?: there.seriesNumber, cover = cover ?: there.cover,
+        owned = owned || there.owned,
     )
 
     /** Turning pages means reading, and the last page means read. */
@@ -192,7 +195,7 @@ object LibraryJson {
     fun personal(i: Item): JSONObject = JSONObject()
         .put("status", i.status.wire).put("currentPage", i.page ?: 0).put("rating", i.rating ?: 0)
         .put("startedOn", i.started?.toString().orEmpty()).put("finishedOn", i.finished?.toString().orEmpty())
-        .put("series", i.series.orEmpty()).put("seriesNumber", i.seriesNumber.orEmpty()).put("cover", i.cover.orEmpty())
+        .put("series", i.series.orEmpty()).put("seriesNumber", i.seriesNumber.orEmpty()).put("cover", i.cover.orEmpty()).put("owned", i.owned)
 
     fun blocks(b: List<Block>) = JSONArray(b.map {
         JSONObject().put("text", it.text).put("top", it.top.toDouble()).put("left", it.left.toDouble()).put("height", it.height.toDouble())
@@ -207,7 +210,7 @@ object LibraryJson {
         Status.entries.firstOrNull { it.wire == o.getString("status") } ?: Status.WANT,
         o.optInt("currentPage").takeIf { it > 0 }, o.optInt("rating").takeIf { it > 0 },
         o.text("startedOn")?.let(LocalDate::parse), o.text("finishedOn")?.let(LocalDate::parse),
-        o.text("series"), o.text("seriesNumber"), o.optBoolean("dirty"), o.text("cover"), o.text("amazon"),
+        o.text("series"), o.text("seriesNumber"), o.optBoolean("dirty"), o.text("cover"), o.text("amazon"), o.optBoolean("owned"),
     )
 
     private fun book(b: Book) = JSONObject().put("bookId", b.id).put("title", b.title).put("subtitle", b.subtitle)

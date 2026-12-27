@@ -3,6 +3,7 @@ package dev.local.vault.library
 import dev.local.vault.net.Refused
 import java.io.IOException
 import java.net.URLEncoder
+import java.text.Normalizer
 import java.time.LocalDate
 import org.json.JSONArray
 import org.json.JSONObject
@@ -54,6 +55,8 @@ data class Item(
     /** Fills in the dates nobody should have to type. The server follows the same rules. */
     fun withStatus(s: Status, today: LocalDate) = copy(
         status = s,
+        // Reading it once more starts at the front.
+        page = page.takeUnless { s == Status.READING && status == Status.READ && book.pages in 1..(page ?: 0) },
         started = if (s == Status.READING) started ?: today else started,
         finished = when { s != Status.READ -> null; status != Status.READ -> finished ?: today; else -> finished },
         dirty = true,
@@ -114,7 +117,17 @@ data class LibraryData(
     val scans: List<Scan> = emptyList(),
     val owner: String = "",
     val code: String = "",
+    /** Pages read per day. shortcut: only on this phone; needs a table on the server to follow the reader. */
+    val days: Map<LocalDate, Int> = emptyMap(),
 ) {
+    /** Sets the page, and counts the pages turned today. Going back takes them off again, but never below nothing. */
+    fun turn(bookId: Long, page: Int, today: LocalDate): LibraryData {
+        val was = items.firstOrNull { it.book.id == bookId } ?: return this
+        val now = was.withPage(page, today)
+        val read = ((days[today] ?: 0) + (now.page ?: 0) - (was.page ?: 0)).coerceAtLeast(0)
+        return update(bookId) { now }.copy(days = if (read > 0) days + (today to read) else days - today)
+    }
+
     /** Only what can go into a request header is kept; a pasted code can bring spaces and line breaks. */
     fun withCode(typed: String) = copy(code = typed.filter { it in '!'..'~' })
 
@@ -157,8 +170,49 @@ data class LibraryData(
     }
 }
 
-/** Books of one series together, in reading order, where the first of them stands. Every other book is alone. */
-fun List<Item>.stacks(): List<List<Item>> = groupBy { it.series?.trim()?.lowercase() ?: it.book.id }.values.map { it.inOrder() }
+/** Days in a row with pages, up to [today], or up to yesterday as long as today has none yet; and the longest there ever was. */
+fun Map<LocalDate, Int>.streak(today: LocalDate): Pair<Int, Int> {
+    fun back(from: LocalDate) = generateSequence(from) { it.minusDays(1) }.takeWhile { it in this }.count()
+    return back(if (today in this) today else today.minusDays(1)) to (keys.filter { it.plusDays(1) !in this }.maxOfOrNull(::back) ?: 0)
+}
+
+/** What stands in one place on a shelf: a book, or the books of the series [name] in reading order. */
+data class Stack(val name: String?, val books: List<Item>)
+
+val Item.seriesKey get() = series?.trim()?.lowercase()?.ifEmpty { null }
+
+private val marks = Regex("[\\p{M}'\u2019.]+")
+private val gaps = Regex("[^\\p{L}\\p{N}]+")
+
+/** Lower case, without accents, one space before every word. */
+private fun plain(s: String) = " " + Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(marks, "").replace(gaps, " ").trim()
+
+/**
+ * The shelves. Without a search every book that is not being read (those stand in the light, on top), a series as one.
+ * Every word of [query] must begin a word of the title, author, series or status. A search that finds only some books of a
+ * series shows just those. Titles that begin with the search come first.
+ */
+fun List<Item>.shelved(query: String = "", status: Status? = null): List<Stack> {
+    val words = plain(query).trim().split(' ').filter { it.isNotEmpty() }
+    val searching = words.isNotEmpty() || status != null
+    val found = if (!searching) filter { it.status != Status.READING } else filter { i ->
+        (status == null || i.status == status) && (words.isEmpty() || plain("${i.book.title} ${i.book.authors.joinToString(" ")} ${i.series.orEmpty()} ${i.status.label}").let { h -> words.all { " $it" in h } })
+    }
+    val size = groupingBy { it.seriesKey }.eachCount()
+    val out = found.groupBy { i -> i.seriesKey?.takeIf { size[it]!! > 1 } ?: i.book.id }.values.flatMap { s ->
+        val whole = s[0].seriesKey?.takeIf { size[it]!! > 1 }
+        if (whole == null || searching && s.size < size[whole]!!) s.map { Stack(null, listOf(it)) } else s.inOrder().let { listOf(Stack(it[0].series!!.trim(), it)) }
+    }
+    val start = words.joinToString(" ", " ")
+    return if (words.isEmpty()) out else out.sortedByDescending { plain(it.name ?: it.books[0].book.title).startsWith(start) }
+}
+
+/** The words all [titles] begin with: "Harry Potter and the ..." gives "Harry Potter". */
+fun sharedName(titles: List<String>): String {
+    val w = titles.map { it.split(' ') }
+    val n = w.minOf { it.size }.let { m -> (0 until m).firstOrNull { i -> w.any { it[i] != w[0][i] } } ?: m }
+    return w[0].take(n).dropLastWhile { it.lowercase() in setOf("and", "the", "of", "a", "an", "in", "to", "&") }.joinToString(" ").trimEnd(':', ',')
+}
 
 fun List<Item>.inOrder() = sortedWith(compareBy({ it.seriesNumber?.toFloatOrNull() ?: Float.MAX_VALUE }, { it.book.published.ifEmpty { "9999" } }))
 
@@ -173,6 +227,7 @@ object LibraryJson {
     fun encode(d: LibraryData): ByteArray = JSONObject()
         .put("items", JSONArray(d.items.map(::item))).put("deleted", JSONArray(d.deleted.toList()))
         .put("scans", JSONArray(d.scans.map(::scan))).put("owner", d.owner).put("code", d.code)
+        .put("days", JSONObject().also { o -> d.days.forEach { (day, n) -> o.put(day.toString(), n) } })
         .toString().toByteArray()
 
     fun decode(b: ByteArray): LibraryData {
@@ -180,6 +235,8 @@ object LibraryJson {
         return LibraryData(
             o.getJSONArray("items").objects(::item), o.getJSONArray("deleted").let { a -> (0 until a.length()).map(a::getLong).toSet() },
             o.getJSONArray("scans").objects(::scan), o.optString("owner"), o.optString("code"),
+            // Not in files from before 0.5.
+            o.optJSONObject("days")?.let { a -> a.keys().asSequence().associate { LocalDate.parse(it) to a.getInt(it) } }.orEmpty(),
         )
     }
 

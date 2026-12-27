@@ -5,9 +5,11 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
+import android.view.Display
 import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -20,6 +22,7 @@ import javax.crypto.Cipher
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         secureWindow()
+        fullRate()
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
         setContent { App() }
@@ -34,6 +37,12 @@ fun Activity.secureWindow() {
     if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
     // Never let any autofill service (Google's or another) see or save what is typed here, like the master password.
     window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+}
+
+/** Some phones (vivo) show an app at 60 frames a second on a 120 Hz screen unless it asks. A battery saver still has the last word. */
+fun Activity.fullRate() {
+    val screen = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY) ?: return
+    window.attributes = window.attributes.apply { preferredRefreshRate = screen.supportedModes.maxOf { it.refreshRate } }
 }
 
 /** True when a strong fingerprint (class 3 biometric) is enrolled and usable. */

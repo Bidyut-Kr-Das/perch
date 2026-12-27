@@ -3,6 +3,7 @@ package dev.local.vault.net
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.os.SystemClock
 import android.util.LruCache
 import java.io.ByteArrayOutputStream
@@ -16,13 +17,18 @@ import kotlin.math.abs
 
 /** Cover pictures: a small memory cache, then at most [MAX_DISK] on disk, then the web. The longest unused files go first. */
 object Covers {
-    private const val MAX_DISK = 100L * 1024 * 1024
+    private const val MAX_DISK = 400L * 1024 * 1024 // about 4,000 covers
     private const val MAX_FILE = 5 * 1024 * 1024
-    private val memory = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
+    private val memory = object : LruCache<String, Bitmap>(48 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
 
-    fun cached(url: String, width: Int): Bitmap? = memory.get("$width $url")
+    /** [soft]: with pixels that can be read or drawn on; the others live in graphics memory, which is what makes them cheap to show. */
+    fun cached(url: String, width: Int, soft: Boolean = false): Bitmap? = memory.get("$width $soft $url")
+
+    /** Where the cover at [url] is kept once it was fetched. */
+    fun file(ctx: Context, url: String) =
+        File(File(ctx.cacheDir, "covers").apply { mkdirs() }, MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).take(16).joinToString("") { "%02x".format(it) })
 
     private val answers = ConcurrentHashMap<String, Pair<Long, List<String>>>()
 
@@ -34,12 +40,11 @@ object Covers {
         answers.compute(question) { _, old -> old?.takeIf { now - it.first < 30 * 60_000 } ?: (now to ask()) }!!.second
 
     /** Blocking. Null when there is no cover, or no connection and it was never seen before. */
-    fun load(ctx: Context, url: String, width: Int): Bitmap? = cached(url, width) ?: runCatching { read(ctx, url, width) }.getOrNull()
+    fun load(ctx: Context, url: String, width: Int, soft: Boolean = false): Bitmap? = cached(url, width, soft) ?: runCatching { read(ctx, url, width, soft) }.getOrNull()
 
-    private fun read(ctx: Context, url: String, width: Int): Bitmap? {
-        val dir = File(ctx.cacheDir, "covers").apply { mkdirs() }
-        val name = MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).take(16).joinToString("") { "%02x".format(it) }
-        val file = File(dir, name)
+    private fun read(ctx: Context, url: String, width: Int, soft: Boolean): Bitmap? {
+        val file = file(ctx, url)
+        val dir = file.parentFile!!
         if (file.exists()) {
             file.setLastModified(System.currentTimeMillis())
         } else {
@@ -54,8 +59,11 @@ object Covers {
         BitmapFactory.decodeFile(file.path, size)
         // Open Library answers a missing cover with a 1 pixel picture.
         if (size.outWidth < 20) { file.delete(); return null }
-        val opts = BitmapFactory.Options().apply { inSampleSize = Integer.highestOneBit((size.outWidth / width.coerceAtLeast(1)).coerceAtLeast(1)) }
-        return BitmapFactory.decodeFile(file.path, opts)?.also { memory.put("$width $url", it) }
+        return ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { d, _, _ ->
+            val w = width.coerceIn(1, size.outWidth)
+            d.setTargetSize(w, (size.outHeight * w / size.outWidth).coerceAtLeast(1))
+            if (soft) d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }.also { memory.put("$width $soft $url", it) }
     }
 
     private fun fetch(url: String): ByteArray? {

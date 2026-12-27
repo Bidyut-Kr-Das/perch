@@ -13,8 +13,8 @@ android {
         applicationId = "dev.local.perch"
         minSdk = 28
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.5.0"
         manifestPlaceholders["label"] = "Perch"
         // The Library's server, https only. Empty until it is deployed: ./gradlew assembleRelease -PlibraryApi=https://...
         buildConfigField("String", "LIBRARY_API", "\"${providers.gradleProperty("libraryApi").getOrElse("")}\"")
@@ -44,17 +44,16 @@ android {
             proguardFiles("proguard-rules.pro")
         }
         // For trying things on a phone: as fast as a release, but the Library talks to the server on this PC, or to -PlibraryApi
-        // (adb reverse tcp:8080 tcp:8080). Signed with the local debug key.
+        // (adb reverse tcp:8080 tcp:8080). Signed with the local debug key. A debug build scrolls far slower than the real app:
+        // the same Vault had 15% late frames there and under 1% here. Judge speed only in this one.
         create("preview") {
             initWith(getByName("release"))
             signingConfig = signingConfigs.getByName("debug")
         }
-        // Its own app beside the real one, so testing never touches real data.
-        debug {
+        // Both are their own app beside the real one, so testing never touches real data.
+        for (name in listOf("preview", "debug")) getByName(name) {
             applicationIdSuffix = ".test"
             manifestPlaceholders["label"] = "Perch test"
-        }
-        for (name in listOf("preview", "debug")) getByName(name) {
             buildConfigField("String", "LIBRARY_API", "\"${providers.gradleProperty("libraryApi").getOrElse("http://localhost:8080")}\"")
         }
     }
@@ -74,6 +73,11 @@ android {
     for (name in listOf("preview", "debug")) sourceSets.getByName(name) {
         manifest.srcFile("src/local/AndroidManifest.xml")
         res.directories.add("src/local/res")
+    }
+    // -Pspeed adds a screen with made-up data to measure scrolling with, see src/speed.
+    if (providers.gradleProperty("speed").isPresent) for (name in listOf("preview", "debug")) sourceSets.getByName(name) {
+        manifest.srcFile("src/speed/AndroidManifest.xml")
+        kotlin.directories.add("src/speed/java")
     }
     testOptions {
         unitTests.isReturnDefaultValues = true

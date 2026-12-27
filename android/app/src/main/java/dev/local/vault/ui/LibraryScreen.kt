@@ -1,7 +1,6 @@
 package dev.local.vault.ui
 
 import android.content.ClipboardManager
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -12,7 +11,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -22,32 +20,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,7 +46,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -73,10 +61,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.local.vault.library
 import dev.local.vault.library.Book
-import dev.local.vault.library.Item
 import dev.local.vault.library.Scan
 import dev.local.vault.library.Status
-import dev.local.vault.library.stacks
 import dev.local.vault.net.Covers
 import dev.local.vault.net.alike
 import dev.local.vault.net.amazonLink
@@ -92,7 +78,7 @@ import kotlinx.coroutines.withContext
 /** Perch's one colour: the owl's eyes. */
 val Amber = Color(0xFFF5B544)
 
-private val coverLoads = Dispatchers.IO.limitedParallelism(4)
+val coverLoads = Dispatchers.IO.limitedParallelism(4)
 
 /** A book's cover, 2 by 3. Until it is there, or when there is none, [photo] or a plain cover with the title stands in. */
 @Composable
@@ -101,6 +87,7 @@ fun Cover(b: Book, width: Dp, modifier: Modifier = Modifier, photo: ImageBitmap?
     val px = with(LocalDensity.current) { width.roundToPx() }
     var art by remember(b.coverUrl, px) { mutableStateOf(Covers.cached(b.coverUrl, px)?.asImageBitmap()) }
     val shown = remember(b.coverUrl, px) { Animatable(if (art == null) 0f else 1f) }
+    val done by remember(b.coverUrl, px) { derivedStateOf { art != null && shown.value >= 1f } }
     LaunchedEffect(b.coverUrl, px) {
         if (art == null && b.coverUrl.isNotEmpty()) {
             art = withContext(coverLoads) { Covers.load(ctx, b.coverUrl, px) }?.asImageBitmap()
@@ -108,7 +95,7 @@ fun Cover(b: Book, width: Dp, modifier: Modifier = Modifier, photo: ImageBitmap?
         }
     }
     Box(modifier.width(width).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp))) {
-        if (shown.value < 1f || art == null) {
+        if (!done) {
             if (photo != null) Image(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else PlainCover(b.title, width)
         }
@@ -133,7 +120,7 @@ fun CoverPicker(b: Book, chosen: String, amazon: String?, done: () -> Unit, pick
     var loading by remember(b.id) { mutableStateOf(true) }
     var pasting by remember(b.id) { mutableStateOf(false) }
     var note by remember(b.id) { mutableStateOf<String?>(null) }
-    suspend fun load(url: String) = withContext(coverLoads) { Covers.load(ctx, url, px)?.let { Choice(url, it.asImageBitmap(), it.look()) } }
+    suspend fun load(url: String) = withContext(coverLoads) { Covers.load(ctx, url, px, soft = true)?.let { Choice(url, it.asImageBitmap(), it.look()) } }
     LaunchedEffect(b.id) {
         load(chosen)?.let(choices::add) // first, so that it is never the one left out
         val asked = mutableSetOf(chosen)
@@ -200,9 +187,11 @@ fun tall() = (LocalConfiguration.current.screenHeightDp * 0.8f).dp
 
 private val cloth = listOf(0xFF1E3B5A, 0xFF3A4A3C, 0xFF6B3B1F, 0xFF7A1F2B, 0xFF4A3B66, 0xFF2F5A57, 0xFF5A4A1E, 0xFF3F4450)
 
+fun clothOf(title: String) = Color(cloth[Math.floorMod(title.lowercase().hashCode(), cloth.size)])
+
 @Composable
 private fun PlainCover(title: String, width: Dp) {
-    val c = Color(cloth[Math.floorMod(title.lowercase().hashCode(), cloth.size)])
+    val c = clothOf(title)
     Row(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(c, c.copy(red = c.red * 0.55f, green = c.green * 0.55f, blue = c.blue * 0.55f))))) {
         Box(Modifier.width(width * 0.05f).fillMaxHeight().background(Color.White.copy(alpha = 0.08f)))
         T(title, Modifier.padding(width * 0.08f), size = (width.value * 0.125f).coerceIn(9f, 20f).sp, color = Color.White.copy(alpha = 0.9f), weight = 600, lines = 5)
@@ -215,12 +204,9 @@ fun authorsOf(b: Book) = b.authors.take(2).joinToString(", ")
 fun seriesOf(series: String?, number: String?) = series?.let { if (number == null) it else "$it $number" }
 
 @Composable
-fun LibraryScreen(scan: () -> Unit, sheet: (SheetKind) -> Unit, choosing: (Boolean) -> Unit) {
+fun LibraryScreen(scan: () -> Unit, sheet: (SheetKind) -> Unit, full: (Boolean) -> Unit, say: Say) {
     val lib = LocalContext.current.library
-    val p = LocalP.current
     val d = lib.data
-    var filter by rememberSaveable { mutableStateOf<Status?>(null) }
-    if (d.items.none { it.status == filter }) filter = null
 
     // Fresh on every visit, and again while something still waits to be sent or looked up.
     LaunchedEffect(Unit) {
@@ -230,121 +216,29 @@ fun LibraryScreen(scan: () -> Unit, sheet: (SheetKind) -> Unit, choosing: (Boole
             if (lib.data.run { deleted.isNotEmpty() || items.any { it.dirty } || scans.any { it.match == null } }) lib.sync()
         }
     }
-
-    if (d.items.isEmpty() && d.scans.isEmpty()) {
-        Column(Modifier.fillMaxSize().imePadding().padding(start = 22.dp, end = 22.dp, bottom = 80.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+    CompositionLocalProvider(LocalWood provides UiPrefs.wood, LocalP provides UiPrefs.wood.palette) {
+        if (d.items.isEmpty() && d.scans.isEmpty()) Column(
+            Modifier.fillMaxSize().background(LocalP.current.bg).imePadding().padding(start = 22.dp, end = 22.dp, bottom = 80.dp),
+            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             PerchMark()
             Gap(14)
-            if (lib.needsCode) {
-                AccessCode(d.code.isNotEmpty(), lib::useCode)
-                return@Column
+            if (lib.needsCode) AccessCode(d.code.isNotEmpty(), lib::useCode) else {
+                T("No books yet", size = 20.sp, weight = 600)
+                Gap(20)
+                Button("Scan a book", Modifier.width(200.dp), onClick = scan)
+                Gap(10)
+                Button("Pick photos", Modifier.width(200.dp), quiet = true, onClick = LocalGallery.current)
             }
-            T("No books yet", size = 20.sp, weight = 600)
-            Gap(20)
-            Button("Scan a book", Modifier.width(200.dp), onClick = scan)
-            Gap(10)
-            Button("Pick photos", Modifier.width(200.dp), quiet = true, onClick = LocalGallery.current)
-        }
-        return
-    }
-
-    val reading = d.items.filter { it.status == Status.READING }
-    // Without a filter the books being read are at the top; in the grid they only show as part of a series.
-    val grid = when (filter) { null -> d.items.stacks().filter { s -> s.any { it.status != Status.READING } }; else -> d.items.filter { it.status == filter }.stacks() }
-    // Null: not choosing books for a series.
-    var chosen by remember { mutableStateOf<Set<Long>?>(null) }
-    BackHandler(chosen != null) { chosen = null }
-    DisposableEffect(chosen != null) { choosing(chosen != null); onDispose { choosing(false) } }
-    fun toggle(books: List<Item>) {
-        val ids = books.map { it.book.id }.toSet()
-        val now = chosen.orEmpty()
-        chosen = (if (now.containsAll(ids)) now - ids else now + ids).ifEmpty { null }
-    }
-    Box(Modifier.fillMaxSize()) {
-    LazyVerticalGrid(
-        GridCells.Fixed(3),
-        Modifier.fillMaxSize().statusBarsPadding(),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 110.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item("head", span = { GridItemSpan(3) }) {
-            Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                T("Library", size = 30.sp, weight = 700)
-                Spacer(Modifier.width(10.dp))
-                Num("${d.items.size}", 22.sp, color = p.muted)
-                Spacer(Modifier.weight(1f))
-                if (!lib.online || lib.unknown || lib.needsCode) T(if (lib.unknown || lib.needsCode) "Not syncing" else "Offline", Modifier.padding(end = 12.dp), size = 13.sp, color = p.muted)
-                Row(Modifier.press(scan).clip(RoundedCornerShape(10.dp)).background(p.raised).padding(horizontal = 14.dp).height(36.dp), verticalAlignment = Alignment.CenterVertically) {
-                    GlyphIcon(Glyph.SCAN, p.fg, size = 18.dp)
-                    Spacer(Modifier.width(8.dp))
-                    T("Scan", size = 15.sp, weight = 600)
+        } else Bookcase(d, lib::edit, full, say) {
+            if (lib.needsCode) item("code") { Box(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) { AccessCode(d.code.isNotEmpty(), lib::useCode) } }
+            else if (!lib.online || lib.unknown) item("offline") { T(if (lib.unknown) "Not syncing" else "Offline", Modifier.padding(start = 24.dp, bottom = 8.dp), size = 14.sp, color = LocalP.current.muted) }
+            if (d.scans.isNotEmpty()) item("scans") {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    d.scans.sortedByDescending { it.match != null }.forEach { s -> Waiting(s) { sheet(SheetKind.Confirm(s.id)) } }
                 }
             }
         }
-        if (lib.needsCode) item("code", span = { GridItemSpan(3) }) { AccessCode(d.code.isNotEmpty(), lib::useCode) }
-        val used = Status.entries.filter { s -> d.items.any { it.status == s } }
-        if (used.size > 1) item("filters", span = { GridItemSpan(3) }) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Pick("All", filter == null) { filter = null }
-                used.forEach { s -> Pick(s.label, filter == s, kind = s.kind) { filter = if (filter == s) null else s } }
-            }
-        }
-        if (filter == null && d.scans.isNotEmpty()) item("scans", span = { GridItemSpan(3) }) {
-            Row(Modifier.horizontalScroll(rememberScrollState()).animateItem(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                d.scans.sortedByDescending { it.match != null }.forEach { s -> Waiting(s) { sheet(SheetKind.Confirm(s.id)) } }
-            }
-        }
-        if (filter == null && reading.isNotEmpty()) item("reading", span = { GridItemSpan(3) }) {
-            Reading(reading, chosen, Modifier.animateItem(), hold = { toggle(listOf(it)) }) { if (chosen != null) toggle(listOf(it)) else sheet(SheetKind.BookPage(it.book.id)) }
-        }
-        items(grid, key = { it.first().book.id }) { s ->
-            val i = s.first()
-            val open = { sheet(if (s.size > 1) SheetKind.Series(i.series!!.trim()) else SheetKind.BookPage(i.book.id)) }
-            Column(Modifier.animateItem().press({ if (chosen != null) toggle(s) else open() }, { toggle(s) })) {
-                androidx.compose.foundation.layout.BoxWithConstraints {
-                    val w = maxWidth
-                    if (s.size == 1) Cover(i.art, w)
-                    // The first book in front, the next ones looking out behind it.
-                    else Box(Modifier.width(w).aspectRatio(2f / 3f)) {
-                        for (n in minOf(2, s.size - 1) downTo 0) Cover(
-                            s[n].art, w * 0.86f,
-                            Modifier.align(Alignment.BottomStart).offset(w * 0.07f * n, w * -0.105f * n).graphicsLayer { alpha = 1f - 0.3f * n },
-                        )
-                    }
-                    Mark(chosen, s, Modifier.align(Alignment.TopEnd))
-                }
-                Gap(6)
-                T(if (s.size > 1) i.series!!.trim() else i.book.title, size = 13.sp, weight = 600, lines = 1)
-                T(if (s.size > 1) "${s.size} books" else authorsOf(i.book), size = 12.sp, color = p.muted, lines = 1)
-            }
-        }
-    }
-    chosen?.let { ids ->
-        // In the dock's place, and shaped like it.
-        Row(
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 18.dp).clip(RoundedCornerShape(99.dp)).background(p.raised).padding(5.dp).height(44.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.press({ chosen = null }).size(44.dp).semantics { contentDescription = "Close"; role = Role.Button }, contentAlignment = Alignment.Center) { T("×", size = 24.sp, color = p.muted) }
-            T("${ids.size} selected", Modifier.padding(start = 4.dp, end = 18.dp), weight = 600, lines = 1)
-            if (ids.size > 1) Box(
-                Modifier.press({ chosen = null; sheet(SheetKind.MakeSeries(ids)) }).fillMaxHeight().clip(RoundedCornerShape(99.dp)).background(p.fg).padding(horizontal = 20.dp).semantics { role = Role.Button },
-                contentAlignment = Alignment.Center,
-            ) { T("Make series", weight = 600, color = p.onFg, lines = 1) }
-        }
-    }
-    }
-}
-
-/** A ring on every book while choosing, filled on the chosen ones. */
-@Composable
-private fun Mark(chosen: Set<Long>?, books: List<Item>, modifier: Modifier) {
-    if (chosen == null) return
-    val on = books.all { it.book.id in chosen }
-    Box(modifier.padding(6.dp).size(24.dp).clip(CircleShape).background(if (on) Amber else Color.Black.copy(alpha = 0.5f)).border(2.dp, if (on) Amber else Color.White, CircleShape)
-        .semantics { contentDescription = if (on) "Selected" else "Not selected" }, contentAlignment = Alignment.Center) {
-        if (on) T("✓", size = 14.sp, weight = 700, color = Color.Black)
     }
 }
 
@@ -369,44 +263,6 @@ private fun AccessCode(refused: Boolean, use: (String) -> Unit) {
         Field(typed, { typed = it }, "Code", onDone = done)
         Gap(10)
         Button("Save", Modifier.fillMaxWidth(), enabled = typed.text.isNotBlank(), onClick = done)
-    }
-}
-
-/** What you are reading now, one card each; swipe between them. */
-@Composable
-private fun Reading(items: List<Item>, chosen: Set<Long>?, modifier: Modifier, hold: (Item) -> Unit, open: (Item) -> Unit) {
-    val p = LocalP.current
-    val pager = rememberPagerState { items.size }
-    Column(modifier) {
-        HorizontalPager(pager, pageSpacing = 8.dp, key = { items[it].book.id }) { n ->
-            val i = items[n]
-            Tile(Modifier.fillMaxWidth(), onClick = { open(i) }, onLongClick = { hold(i) }, padding = 14.dp) {
-                Row(Modifier.height(102.dp)) {
-                    Box { Cover(i.art, 68.dp); Mark(chosen, listOf(i), Modifier.align(Alignment.TopEnd)) }
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f).fillMaxHeight()) {
-                        T(i.book.title, size = 17.sp, weight = 600, lines = 2)
-                        T(authorsOf(i.book), size = 13.sp, color = p.muted, lines = 1)
-                        Spacer(Modifier.weight(1f))
-                        if (i.book.pages > 0) {
-                            val part by animateFloatAsState((i.page ?: 0).toFloat() / i.book.pages, calm(), label = "progress")
-                            Row(verticalAlignment = Alignment.Bottom) {
-                                Num("${(part * 100).toInt()}%", 20.sp)
-                                Spacer(Modifier.weight(1f))
-                                T("${i.page ?: 0} of ${i.book.pages}", size = 13.sp, color = p.muted)
-                            }
-                            Gap(6)
-                            Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)).background(p.raised)) {
-                                Box(Modifier.fillMaxWidth(part.coerceIn(0f, 1f)).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(Amber))
-                            }
-                        } else i.page?.let { T("Page $it", size = 13.sp, color = p.muted) }
-                    }
-                }
-            }
-        }
-        if (items.size > 1) Row(Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            items.indices.forEach { n -> Box(Modifier.size(5.dp).clip(RoundedCornerShape(3.dp)).background(if (n == pager.currentPage) p.fg else p.raised)) }
-        }
     }
 }
 
@@ -435,24 +291,35 @@ fun Waiting(s: Scan, open: () -> Unit) {
 /** The largest line on the cover is often the title: good enough to start a search from, not to show as one. */
 fun Scan.guess() = blocks.maxByOrNull { it.height }?.text ?: "Book"
 
-/** The colours of the Track cards, one per status. */
-val Status.kind get() = when (this) {
-    Status.WANT -> Kind.METRO
-    Status.READING -> Kind.PAY
-    Status.READ -> Kind.SPENT
-    Status.ON_HOLD -> Kind.PASS
-    Status.DROPPED -> Kind.LOAN
+// Written on every wood, so they do not change with it.
+val Status.color get() = when (this) {
+    Status.WANT -> Color(0xFF7EAEFF)
+    Status.READING -> Color(0xFFF7C76E)
+    Status.READ -> Color(0xFF6BE6A3)
+    Status.ON_HOLD -> Color(0xFFBBA6FF)
+    Status.DROPPED -> Color(0xFFF08CA6)
 }
+val Status.glyph get() = when (this) {
+    Status.WANT -> Glyph.BOOKMARK
+    Status.READING -> Glyph.PAGES
+    Status.READ -> Glyph.CHECK
+    Status.ON_HOLD -> Glyph.PAUSE
+    Status.DROPPED -> Glyph.CLOSE
+}
+private val OnStatus = Color(0xFF1A120B)
 
-/** One of several choices, a pill; the chosen one is solid. */
+/** A status, with its icon in front, in the middle of a slim pill. It can be touched over 48 dp. [on]: faint when it is false. */
 @Composable
-fun Pick(text: String, on: Boolean, modifier: Modifier = Modifier, kind: Kind? = null, onClick: () -> Unit) {
-    val p = LocalP.current
-    val solid = kind?.ink() ?: p.fg
-    val bg by androidx.compose.animation.animateColorAsState(if (on) solid else if (kind != null) solid.copy(alpha = 0.35f) else p.raised, calm(), label = "pickBg")
-    // On a solid colour, whichever of black and white reads better.
-    val ink by androidx.compose.animation.animateColorAsState(if (on) (if (solid.luminance() > 0.18f) Color.Black else Color.White) else if (kind != null) p.fg else p.muted, calm(), label = "pickInk")
-    Box(modifier.press(onClick).clip(CircleShape).background(bg).semantics { selected = on; role = Role.RadioButton }.padding(horizontal = 16.dp, vertical = 11.dp), contentAlignment = Alignment.Center) {
-        T(text, size = 14.sp, weight = 600, color = ink, lines = 1)
+fun StatusBadge(s: Status, modifier: Modifier = Modifier, height: Dp = 38.dp, label: String = s.label, width: Dp? = null, on: Boolean? = null, onClick: () -> Unit) {
+    val alpha by animateFloatAsState(if (on == false) 0.4f else 1f, calm(), label = "badge")
+    Box(modifier.height(48.dp).press(onClick).semantics(mergeDescendants = true) { role = Role.Button; if (on != null) selected = on }, contentAlignment = Alignment.Center) {
+        Row(
+            (if (width != null) Modifier.width(width) else Modifier).height(height).graphicsLayer { this.alpha = alpha }.clip(CircleShape).background(s.color).padding(horizontal = 11.dp),
+            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GlyphIcon(s.glyph, OnStatus, size = height * 0.44f, stroke = 2.4f)
+            Spacer(Modifier.width(height * 0.18f))
+            T(label, size = (height.value * 0.39f).sp, weight = 700, color = OnStatus, lines = 1)
+        }
     }
 }

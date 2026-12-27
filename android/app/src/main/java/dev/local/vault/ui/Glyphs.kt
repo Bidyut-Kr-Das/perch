@@ -38,16 +38,31 @@ enum class Glyph(private val d: String) {
     CLOCK("M20.5 12a8.5 8.5 0 1 1-17 0a8.5 8.5 0 1 1 17 0z M12 7.5V12l3 2"),
     PHOTO("M5.5 4h13A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-13A1.5 1.5 0 0 1 5.5 4z M4 16l4.5-4.5l4 4l2.5-2.5l5 5 M15.5 8.5h0.01"),
     STAR("M12 3.5L14.6 8.9L20.5 9.7L16.2 13.8L17.3 19.7L12 16.9L6.7 19.7L7.8 13.8L3.5 9.7L9.4 8.9z"),
-    BOLT("M13 3L5.5 13.5H11L10 21L18.5 10.5H12.5z");
+    BOLT("M13 3L5.5 13.5H11L10 21L18.5 10.5H12.5z"),
+    FLAME("M12.4 2.5c0.5 3.6 5.6 6 5.6 11.3a6 6 0 0 1-12 0c0-2.4 1.2-4.2 2.7-5.3c0.1 1.7 0.8 2.7 1.9 3c-0.4-3.3 0.2-6.5 1.8-9z"),
+    FIND("M10.5 4a6.5 6.5 0 1 1 0 13a6.5 6.5 0 0 1 0-13z M15.3 15.3L20 20"),
+    DOWN("M5 9l7 7l7-7"),
+    CLOSE("M6 6l12 12 M18 6L6 18"),
+    BACK("M19.5 12H5 M11 5.5L4.5 12L11 18.5"),
+    DOTS("M5 12h0.01 M12 12h0.01 M19 12h0.01"),
+    BAG("M6 8h12l1 12H5z M9 10.5V7a3 3 0 0 1 6 0v3.5"),
+    BOOKMARK("M7 4h10a1 1 0 0 1 1 1v15l-6-4.2L6 20V5a1 1 0 0 1 1-1z"),
+    PAGES("M12 6.5C10 5 7 4.5 3.5 4.5v13.5c3.5 0 6.5 0.5 8.5 2c2-1.5 5-2 8.5-2V4.5C17 4.5 14 5 12 6.5z M12 6.5V20"),
+    CHECK("M4.5 12.8l5 5L19.5 7"),
+    PAUSE("M8.5 5.5v13 M15.5 5.5v13"),
+    GEAR("M15 12a3 3 0 1 1-6 0a3 3 0 0 1 6 0z M19.4 15a1.65 1.65 0 0 0 0.33 1.82l0.06 0.06a2 2 0 1 1-2.83 2.83l-0.06-0.06a1.65 1.65 0 0 0-2.82 1.18V21a2 2 0 0 1-4 0v-0.09A1.65 1.65 0 0 0 7.18 19.73l-0.06 0.06a2 2 0 1 1-2.83-2.83l0.06-0.06A1.65 1.65 0 0 0 3.09 14H3a2 2 0 0 1 0-4h0.09A1.65 1.65 0 0 0 4.27 7.18l-0.06-0.06a2 2 0 1 1 2.83-2.83l0.06 0.06A1.65 1.65 0 0 0 10 3.09V3a2 2 0 0 1 4 0v0.09a1.65 1.65 0 0 0 2.82 1.18l0.06-0.06a2 2 0 1 1 2.83 2.83l-0.06 0.06A1.65 1.65 0 0 0 20.91 10H21a2 2 0 0 1 0 4h-0.09a1.65 1.65 0 0 0-1.51 1z"),
+    FINGER("M5.5 14.5v-3a6.5 6.5 0 0 1 13 0v3 M8.3 18.5c0.6-1.8 0.7-3.8 0.7-7a3 3 0 0 1 6 0c0 3.2 0 5.3-0.6 7.8 M12 11.5c0 4 0 6.3-1 9"),
+    FILL("M4 7.5A1.5 1.5 0 0 1 5.5 6h13A1.5 1.5 0 0 1 20 7.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 16.5z M7.5 9.5v5 M11 12h0.01 M14 12h0.01 M17 12h0.01"),
+    NEXT("M9 5l7 7l-7 7");
 
     val path: Path by lazy { PathParser().parsePathString(d).toPath() }
 }
 
 @Composable
-fun GlyphIcon(g: Glyph, color: Color, modifier: Modifier = Modifier, size: Dp = 22.dp, fill: Boolean = false) = Canvas(modifier.size(size)) {
+fun GlyphIcon(g: Glyph, color: Color, modifier: Modifier = Modifier, size: Dp = 22.dp, fill: Boolean = false, stroke: Float = 1.8f) = Canvas(modifier.size(size)) {
     scale(this.size.width / 24f, pivot = Offset.Zero) {
         if (fill) drawPath(g.path, color)
-        drawPath(g.path, color, style = Stroke(1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(g.path, color, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 

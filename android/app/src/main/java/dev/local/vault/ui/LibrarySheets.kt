@@ -5,180 +5,52 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.SnapshotStateList
-import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import dev.local.vault.library
 import dev.local.vault.library.Block
 import dev.local.vault.library.Book
 import dev.local.vault.library.Item
 import dev.local.vault.library.Match
 import dev.local.vault.library.Status
-import dev.local.vault.library.inOrder
-import dev.local.vault.library.numbers
-import dev.local.vault.net.Covers
 import java.io.IOException
 import java.time.LocalDate
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** A book in the Library: status, page and rating are one tap each; the rest is under Advanced. */
-@OptIn(ExperimentalLayoutApi::class)
+/** What is seldom changed: dates, series, and the way out. */
 @Composable
-fun BookSheet(bookId: Long, close: () -> Unit, say: Say) {
-    val lib = LocalContext.current.library
-    val p = LocalP.current
-    val haptic = LocalHapticFeedback.current
-    val i = lib.data.items.firstOrNull { it.book.id == bookId }
-    if (i == null) { LaunchedEffect(Unit) { close() }; return }
-    val b = i.book
-    var about by remember { mutableStateOf(false) }
-    var advanced by remember { mutableStateOf(false) }
-    var picking by remember { mutableStateOf(false) }
-    fun edit(f: (Item) -> Item) = lib.edit { d -> d.update(bookId, f) }
-    val today = LocalDate.now()
-
-    if (picking) return CoverPicker(b, i.art.coverUrl, i.amazon, { picking = false }) { url ->
-        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-        edit { it.copy(cover = url.takeIf { u -> u != b.coverUrl }, dirty = true) }
-    }
-    Column(Modifier.heightIn(max = tall()).verticalScroll(rememberScrollState()).animateContentSize(calm())) {
-        Row {
-            Box(Modifier.press({ picking = true }).semantics(mergeDescendants = true) { contentDescription = "Change cover"; role = Role.Button }) {
-                Cover(i.art, 124.dp)
-                Box(Modifier.align(Alignment.BottomEnd).padding(5.dp).size(26.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
-                    GlyphIcon(Glyph.PHOTO, Color.White, size = 15.dp)
-                }
-            }
-            Spacer(Modifier.width(18.dp))
-            Column(Modifier.weight(1f)) {
-                T(b.title, size = 21.sp, weight = 700, lines = 3)
-                Gap(4)
-                T(authorsOf(b), size = 14.sp, color = p.muted, lines = 2)
-                seriesOf(i.series, i.seriesNumber)?.let { T(it, size = 14.sp, color = p.muted, lines = 1) }
-                Gap(10)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    T(listOfNotNull(b.published.take(4).ifEmpty { null }, b.pages.takeIf { it > 0 }?.let { "$it pages" }).joinToString(" · "), size = 13.sp, color = p.muted)
-                    if (b.description.isNotEmpty()) { Spacer(Modifier.width(10.dp)); InfoDot(about, "About this book") { about = !about } }
-                }
-            }
-        }
-        if (about) { Gap(14); T(b.description, size = 14.sp, color = p.muted) }
-        Gap(28)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Status.entries.forEach { s -> Pick(s.label, i.status == s, kind = s.kind) { if (i.status != s) edit { it.withStatus(s, today) } } }
-        }
-        if (i.status == Status.READING || i.page != null) {
-            Gap(28)
-            Progress(i.page ?: 0, b.pages) { n ->
-                val done = b.pages in 1..n && i.status != Status.READ
-                edit { it.withPage(n, today) }
-                if (done) {
-                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                    say("Finished", "Undo" to { edit { i.copy(id = it.id, dirty = true) } })
-                }
-            }
-        }
-        Gap(24)
-        Row {
-            (1..5).forEach { n ->
-                val on = n <= (i.rating ?: 0)
-                Box(Modifier.press({
-                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    edit { it.copy(rating = if (it.rating == n) null else n, dirty = true) }
-                }).padding(end = 10.dp, top = 4.dp, bottom = 4.dp).semantics { contentDescription = "$n stars" }) {
-                    GlyphIcon(Glyph.STAR, if (on) Amber else p.muted.copy(alpha = 0.5f), size = 30.dp, fill = on)
-                }
-            }
-        }
-        val ctx = LocalContext.current
-        // A book that came without its Amazon page: found while you look at it.
-        LaunchedEffect(bookId) {
-            if (i.amazon == null) try {
-                val url = withContext(Dispatchers.IO) { Covers.recent("amazon $bookId") { listOf(lib.ask { it.amazon(bookId) }) } }.first()
-                if (url.isNotEmpty()) lib.edit { d -> d.update(bookId) { it.copy(amazon = url) } }
-            } catch (e: IOException) { }
-        }
-        Gap(28)
-        Button("Buy on Amazon", Modifier.fillMaxWidth(), quiet = true) { ctx.visit(i.amazon ?: b.amazonSearch) }
-        Gap(8)
-        T(if (advanced) "Less" else "Advanced", Modifier.press({ advanced = !advanced }).padding(vertical = 8.dp), size = 14.sp, color = p.muted, weight = 500)
-        if (advanced) Advanced(i, ::edit) {
-            close()
-            lib.edit { it.remove(bookId) }
-            say("Removed ${b.title}", "Undo" to { lib.edit { it.restore(i) } })
-        }
-    }
-}
-
-@Composable
-private fun Advanced(i: Item, edit: ((Item) -> Item) -> Unit, remove: () -> Unit) {
+fun Advanced(i: Item, edit: ((Item) -> Item) -> Unit, remove: () -> Unit) {
     val ctx = LocalContext.current
     val p = LocalP.current
     @Composable
@@ -203,185 +75,15 @@ private fun Advanced(i: Item, edit: ((Item) -> Item) -> Unit, remove: () -> Unit
     Button("Remove from Library", Modifier.fillMaxWidth(), quiet = true, onClick = remove)
 }
 
-/** Drag the bar, or tap the number to type the exact page. */
-@Composable
-private fun Progress(page: Int, pages: Int, set: (Int) -> Unit) {
-    val p = LocalP.current
-    val haptic = LocalHapticFeedback.current
-    val save by rememberUpdatedState(set) // the gesture below outlives many edits of the book
-    var drag by remember { mutableStateOf<Int?>(null) }
-    var typing by remember { mutableStateOf(false) }
-    val now = drag ?: page
-    if (typing) {
-        var v by remember { mutableStateOf(TextFieldValue(if (page > 0) "$page" else "", TextRange(0, "$page".length))) }
-        val focus = remember { FocusRequester() }
-        LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-        val done = { v.text.toIntOrNull()?.let(set); typing = false }
-        Row2 {
-            Field(v, { if (it.text.length <= 5 && it.text.all(Char::isDigit)) v = it }, "Page", Modifier.weight(1f), numeric = true, focus = focus, onDone = done)
-            Button("Save", Modifier.width(96.dp), onClick = done)
-        }
-        return
-    }
-    Row(Modifier.press({ typing = true }), verticalAlignment = Alignment.Bottom) {
-        Num("$now", 40.sp)
-        Spacer(Modifier.width(8.dp))
-        T(if (pages > 0) "of $pages" else "page", Modifier.padding(bottom = 6.dp), color = p.muted)
-    }
-    if (pages > 0) {
-        Gap(4)
-        val part by animateFloatAsState(now.toFloat() / pages, if (drag == null) calm() else androidx.compose.animation.core.snap(), label = "page")
-        Box(
-            // Taller than it looks, so a thumb finds it.
-            Modifier.fillMaxWidth().height(36.dp).semantics { contentDescription = "Page $now of $pages" }.pointerInput(pages) {
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    down.consume()
-                    fun at(x: Float) { drag = ((x / size.width).coerceIn(0f, 1f) * pages).roundToInt() }
-                    at(down.position.x)
-                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    // Not finished means the sheet took over to scroll, and then the page stays as it was.
-                    if (horizontalDrag(down.id) { it.consume(); at(it.position.x) }) drag?.let(save)
-                    drag = null
-                }
-            },
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)).background(p.raised)) {
-                Box(Modifier.fillMaxWidth(part.coerceIn(0f, 1f)).fillMaxHeight().clip(RoundedCornerShape(5.dp)).background(Amber))
-            }
-        }
-    }
-}
-
 /**
  * Opens an Amazon page in the Amazon app, else in the browser. The app takes its https links too,
  * but sends those of a book on to the browser; the ones with its own scheme it keeps.
  */
-private fun Context.visit(url: String) {
+fun Context.visit(url: String) {
     for (link in listOf(url.replaceFirst("https", "com.amazon.mobile.shopping.web"), url)) try {
         return startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
     } catch (e: ActivityNotFoundException) { }
     Toast.makeText(this, "No browser", Toast.LENGTH_LONG).show()
-}
-
-/** The books of one series, in order. */
-@Composable
-fun SeriesSheet(name: String, sheet: (SheetKind) -> Unit, close: () -> Unit, say: Say) {
-    val lib = LocalContext.current.library
-    val p = LocalP.current
-    val books = lib.data.items.filter { it.series?.trim().equals(name, ignoreCase = true) }.inOrder()
-    if (books.isEmpty()) { LaunchedEffect(Unit) { close() }; return }
-    Column(Modifier.heightIn(max = 640.dp).verticalScroll(rememberScrollState())) {
-        T(name, size = 24.sp, weight = 700, lines = 2)
-        Gap(16)
-        books.chunked(3).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                repeat(3) { n ->
-                    Column(Modifier.weight(1f)) {
-                        row.getOrNull(n)?.let { i ->
-                            Column(Modifier.press({ sheet(SheetKind.BookPage(i.book.id)) })) {
-                                BoxWithConstraints { Cover(i.art, maxWidth) }
-                                Gap(6)
-                                T(i.book.title, size = 13.sp, weight = 600, lines = 1)
-                                T(i.status.label, size = 12.sp, color = p.muted, lines = 1)
-                            }
-                        }
-                    }
-                }
-            }
-            Gap(16)
-        }
-        Row2 {
-            Button("Edit", Modifier.weight(1f), quiet = true) { sheet(SheetKind.MakeSeries(books.map { it.book.id }.toSet())) }
-            Button("Ungroup", Modifier.weight(1f), quiet = true) {
-                close()
-                lib.edit { d -> d.makeSeries("", books.associate { it.book.id to "" }) }
-                say("Ungrouped $name", "Undo" to { lib.edit { d -> d.makeSeries(name, books.associate { it.book.id to it.seriesNumber.orEmpty() }) } })
-            }
-        }
-    }
-}
-
-/** One name for the chosen books, in the order you drag them to. */
-@Composable
-fun MakeSeriesSheet(ids: Set<Long>, close: () -> Unit, say: Say) {
-    val lib = LocalContext.current.library
-    val books = remember {
-        ids.mapNotNull { id -> lib.data.items.firstOrNull { it.book.id == id } }.sortedBy { it.seriesNumber?.toFloatOrNull() ?: Float.MAX_VALUE }.toMutableStateList()
-    }
-    var name by remember {
-        val known = books.mapNotNull { it.series }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key.orEmpty()
-        mutableStateOf(TextFieldValue(known, TextRange(known.length)))
-    }
-    Column(Modifier.heightIn(max = 640.dp)) {
-        T("Series", size = 24.sp, weight = 700)
-        Gap(14)
-        Field(name, { if (it.text.length <= 100) name = it }, "Name")
-        Gap(14)
-        Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { Reorder(books) }
-        Gap(14)
-        Button("Save", Modifier.fillMaxWidth(), enabled = name.text.isNotBlank()) {
-            lib.edit { d -> d.makeSeries(name.text, books.numbers()) }
-            close()
-            say("Saved", null)
-        }
-    }
-}
-
-/**
- * Books you put in order by dragging: at once by the handle, or anywhere after a long press.
- * shortcut: the list does not scroll by itself at its edge, so a book moves about seven places in one drag.
- */
-@Composable
-private fun Reorder(books: SnapshotStateList<Item>) {
-    val p = LocalP.current
-    val haptic = LocalHapticFeedback.current
-    val step = with(LocalDensity.current) { 68.dp.toPx() }
-    var held by remember { mutableStateOf<Long?>(null) }
-    var pull by remember { mutableFloatStateOf(0f) }
-    fun move(id: Long, by: Int): Boolean {
-        val at = books.indexOfFirst { it.book.id == id }
-        if (at + by !in books.indices) return false
-        books.add(at + by, books.removeAt(at))
-        return true
-    }
-    fun drag(id: Long, by: Float) {
-        pull += by
-        while (pull > step / 2 && move(id, 1)) { pull -= step; haptic.performHapticFeedback(HapticFeedbackType.SegmentTick) }
-        while (pull < -step / 2 && move(id, -1)) { pull += step; haptic.performHapticFeedback(HapticFeedbackType.SegmentTick) }
-        // Past the first and the last place it only gives a little.
-        pull = pull.coerceIn(-step * 0.6f, step * 0.6f)
-    }
-    Box(Modifier.fillMaxWidth().height(68.dp * books.size)) {
-        books.sortedBy { it.book.id }.forEach { i ->
-            val id = i.book.id
-            key(id) {
-                val mine = held == id
-                val y by animateFloatAsState(books.indexOf(i) * step + if (mine) pull else 0f, if (mine) snap() else calm(), label = "place")
-                val start = { _: Offset -> held = id; pull = 0f; haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
-                val end = { held = null }
-                Row(
-                    Modifier.zIndex(if (mine) 1f else 0f).graphicsLayer { translationY = y }.fillMaxWidth().height(64.dp)
-                        .clip(RoundedCornerShape(10.dp)).background(if (mine) p.raised else p.tile)
-                        .pointerInput(id) { detectDragGesturesAfterLongPress(start, end, end) { c, d -> c.consume(); drag(id, d.y) } }
-                        .semantics {
-                            customActions = listOf(CustomAccessibilityAction("Move up") { move(id, -1) }, CustomAccessibilityAction("Move down") { move(id, 1) })
-                        },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Spacer(Modifier.width(6.dp))
-                    Cover(i.art, 36.dp)
-                    T(i.book.title, Modifier.weight(1f).padding(horizontal = 12.dp), weight = 500, lines = 2)
-                    Box(
-                        Modifier.size(52.dp).pointerInput(id) { detectVerticalDragGestures(start, end, end) { c, d -> c.consume(); drag(id, d) } }
-                            .semantics { contentDescription = "Drag ${i.book.title}" },
-                        contentAlignment = Alignment.Center,
-                    ) { GlyphIcon(Glyph.GRIP, p.muted, size = 22.dp) }
-                }
-            }
-        }
-    }
 }
 
 /** A queued scan: add it, look for it by title, or drop it. Then the [next] one that is ready, as several photos can be picked at once. */
@@ -457,7 +159,7 @@ fun MatchCard(m: Match, photo: ImageBitmap?, remove: () -> Unit, add: (Book, Sta
     }
     Gap(24)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(Status.WANT, Status.READING, Status.READ).forEach { s -> Pick(s.label, status == s, kind = s.kind) { status = s } }
+        listOf(Status.WANT, Status.READING, Status.READ).forEach { s -> StatusBadge(s, on = status == s) { status = s } }
     }
     Gap(20)
     Button(when { mine == null -> "Add"; mine.status == status && mine.cover == cover -> "In your Library"; else -> "Update" }, Modifier.fillMaxWidth()) { add(b, status, cover) }

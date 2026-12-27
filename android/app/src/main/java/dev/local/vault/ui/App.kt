@@ -4,23 +4,22 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,13 +37,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.local.vault.backup.Backup
 import dev.local.vault.data.BalanceCard
 import dev.local.vault.data.Loan
-import dev.local.vault.data.PassCard
 import dev.local.vault.data.Login
+import dev.local.vault.data.PassCard
 import dev.local.vault.data.VaultData
 import dev.local.vault.data.VaultState
 import dev.local.vault.repo
@@ -56,6 +62,7 @@ import kotlinx.coroutines.withContext
 /** App-wide settings the UI reacts to. */
 object UiPrefs {
     var theme by mutableStateOf("dark")
+    var wood by mutableStateOf(Wood.WALNUT)
 }
 
 sealed interface SheetKind {
@@ -65,13 +72,12 @@ sealed interface SheetKind {
     data class Group(val key: String) : SheetKind
     data object Restore : SheetKind
     data object Password : SheetKind
+    data object Import : SheetKind
+    data object Privacy : SheetKind
     data object Add : SheetKind
     data object Spent : SheetKind
     data object Paid : SheetKind
-    data class BookPage(val bookId: Long) : SheetKind
     data class Confirm(val scanId: String) : SheetKind
-    data class Series(val name: String) : SheetKind
-    data class MakeSeries(val books: Set<Long>) : SheetKind
     data class BalanceAction(val id: String) : SheetKind
     data class Renew(val id: String) : SheetKind
     data class Month(val ym: java.time.YearMonth) : SheetKind
@@ -83,7 +89,10 @@ sealed interface SheetKind {
 fun App() {
     val ctx = LocalContext.current
     val repo = ctx.repo
-    LaunchedEffect(Unit) { UiPrefs.theme = repo.meta.getString("theme", "dark")!! }
+    LaunchedEffect(Unit) {
+        UiPrefs.theme = repo.meta.getString("theme", "dark")!!
+        UiPrefs.wood = Wood.entries.firstOrNull { it.name == repo.meta.getString("wood", null) } ?: Wood.WALNUT
+    }
     val dark = when (UiPrefs.theme) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
     LaunchedEffect(dark) {
         val t = android.graphics.Color.TRANSPARENT
@@ -125,7 +134,7 @@ private fun Main(data: VaultData) {
     var tab by remember { mutableIntStateOf(0) }
     var sheet by remember { mutableStateOf<SheetKind?>(null) }
     var scanning by remember { mutableStateOf(false) }
-    var choosing by remember { mutableStateOf(false) } // books for a series; their bar stands where the dock is
+    var full by remember { mutableStateOf(false) } // the Library shows a book or a series, which need the dock's place
     var toast by remember { mutableStateOf<String?>(null) }
     var toastAction by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     val scope = rememberCoroutineScope()
@@ -143,11 +152,11 @@ private fun Main(data: VaultData) {
                 0 -> Home(data, open = { tab = it }, sheet = { sheet = it }, say = sayWith)
                 1 -> VaultScreen(data, sheet = { sheet = it })
                 2 -> TrackScreen(sheet = { sheet = it }, say = sayWith)
-                3 -> LibraryScreen(scan = { scanning = true }, sheet = { sheet = it }, choosing = { choosing = it })
+                3 -> LibraryScreen(scan = { scanning = true }, sheet = { sheet = it }, full = { full = it }, say = sayWith)
                 else -> SettingsScreen(sheet = { sheet = it }, say = say)
             }
         }
-        if (!choosing) NavPill(tab, Modifier.align(Alignment.BottomCenter), onTab = { tab = it }, onAdd = {
+        if (!full) NavPill(tab, Modifier.align(Alignment.BottomCenter), onTab = { tab = it }, onAdd = {
             when (tab) { 1 -> sheet = SheetKind.LoginEdit(null); 3 -> scanning = true; else -> sheet = SheetKind.Add }
         })
         Toast(toast, toastAction?.let { (label, f) -> label to { f(); toast = null; toastAction = null } })
@@ -162,14 +171,13 @@ private fun Main(data: VaultData) {
             }
             SheetKind.Restore -> Sheet({ sheet = null }) { RestoreFlow(onDone = { sheet = null; say("Restored") }) }
             SheetKind.Password -> Sheet({ sheet = null }) { ChangePasswordSheet(close = { sheet = null }, say = say) }
+            SheetKind.Import -> Sheet({ sheet = null }) { ImportSheet() }
+            SheetKind.Privacy -> Sheet({ sheet = null }) { PrivacySheet() }
             SheetKind.Add -> Sheet({ sheet = null }) { AddSheet(sheet = { sheet = it }) }
             SheetKind.Spent -> Sheet({ sheet = null }) { SpentSheet(close = { sheet = null }, say = sayWith) }
-            is SheetKind.BookPage -> Sheet({ sheet = null }) { BookSheet(s.bookId, close = { sheet = null }, say = sayWith) }
             is SheetKind.Confirm -> Sheet({ sheet = null }) {
                 key(s.scanId) { ConfirmSheet(s.scanId, next = { sheet = SheetKind.Confirm(it) }, close = { sheet = null }, say = sayWith) }
             }
-            is SheetKind.Series -> Sheet({ sheet = null }) { SeriesSheet(s.name, sheet = { sheet = it }, close = { sheet = null }, say = sayWith) }
-            is SheetKind.MakeSeries -> Sheet({ sheet = null }) { MakeSeriesSheet(s.books, close = { sheet = null }, say = sayWith) }
             SheetKind.Paid -> Sheet({ sheet = null }) { PaidSheet(say = sayWith) }
             is SheetKind.BalanceAction -> (repo.track.cards.firstOrNull { it.id == s.id } as? BalanceCard)?.let { c ->
                 Sheet({ sheet = null }) { BalanceActionSheet(c, close = { sheet = null }, say = sayWith) }
@@ -188,9 +196,12 @@ private fun Main(data: VaultData) {
 }
 
 @Composable
-private fun NavPill(tab: Int, modifier: Modifier, onTab: (Int) -> Unit, onAdd: () -> Unit) {
+fun NavPill(tab: Int, modifier: Modifier, onTab: (Int) -> Unit, onAdd: () -> Unit) {
     val p = LocalP.current
-    val items = listOf(Glyph.HOME to "Home", Glyph.LOCK to "Vault", Glyph.PULSE to "Track", Glyph.BOOK to "Library")
+    val items = listOf(Glyph.HOME to "Home", Glyph.LOCK to "Vault", Glyph.PULSE to "Track", Glyph.BOOK to "Library", Glyph.GEAR to "Settings")
+    val m = LocalContext.current.repo.meta
+    @Suppress("UNUSED_EXPRESSION") Backup.version // a backup attempt changes what the preferences below say
+    val alarm = m.getString("backupUri", null) == null || m.getString("backupError", null) != null
     // Icons only; the open tab grows a pill with its name, and the name slides over when the tab changes.
     Row(modifier.navigationBarsPadding().padding(bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.clip(RoundedCornerShape(99.dp)).background(p.raised).padding(5.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -199,10 +210,10 @@ private fun NavPill(tab: Int, modifier: Modifier, onTab: (Int) -> Unit, onAdd: (
                 val bg by androidx.compose.animation.animateColorAsState(if (on) p.fg else p.raised, calm(), label = "tabBg")
                 val ink by androidx.compose.animation.animateColorAsState(if (on) p.onFg else p.muted, calm(), label = "tabInk")
                 Row(Modifier.height(44.dp).clip(RoundedCornerShape(99.dp)).background(bg).press({ onTab(i) })
-                    .semantics(mergeDescendants = true) { contentDescription = label; role = androidx.compose.ui.semantics.Role.Tab; selected = on }
-                    .animateContentSize(flick()).padding(horizontal = 14.dp),
+                    .semantics(mergeDescendants = true) { contentDescription = if (i == 4 && alarm) "$label, the backup needs you" else label; role = androidx.compose.ui.semantics.Role.Tab; selected = on }
+                    .animateContentSize(flick()).padding(horizontal = 11.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    GlyphIcon(glyph, ink)
+                    GlyphIcon(glyph, ink, if (i == 4 && alarm && !on) Modifier.drawWithContent { drawContent(); drawCircle(p.raised, 7.dp.toPx(), Offset(size.width - 1.dp.toPx(), 2.dp.toPx())); drawCircle(p.red, 4.5.dp.toPx(), Offset(size.width - 1.dp.toPx(), 2.dp.toPx())) } else Modifier)
                     if (on) {
                         Spacer(Modifier.width(8.dp))
                         T(label, size = 15.sp, weight = 600, color = ink, lines = 1)
@@ -210,10 +221,10 @@ private fun NavPill(tab: Int, modifier: Modifier, onTab: (Int) -> Unit, onAdd: (
                 }
             }
         }
-        Spacer(Modifier.width(8.dp))
-        Box(Modifier.size(52.dp).press(onAdd).clip(CircleShape).background(p.raised), contentAlignment = Alignment.Center) {
-            T("+", size = 26.sp, weight = 500)
-        }
+        // Nothing to add on Settings.
+        AnimatedVisibility(tab != 4, enter = expandHorizontally(calm()) + fadeIn(), exit = shrinkHorizontally(calm()) + fadeOut()) { Box(Modifier.padding(start = 8.dp).size(52.dp).press(onAdd).clip(CircleShape).background(if (tab == 3) Amber else p.raised).semantics { contentDescription = if (tab == 3) "Scan a book" else "Add"; role = androidx.compose.ui.semantics.Role.Button }, contentAlignment = Alignment.Center) {
+            if (tab == 3) GlyphIcon(Glyph.SCAN, androidx.compose.ui.graphics.Color.Black, size = 24.dp) else T("+", size = 26.sp, weight = 500)
+        } }
     }
 }
 

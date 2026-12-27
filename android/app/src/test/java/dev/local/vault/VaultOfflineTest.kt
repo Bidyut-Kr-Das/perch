@@ -12,7 +12,7 @@ import org.junit.Test
 class VaultOfflineTest {
     private val root = File("src/main/java/dev/local/vault")
     private val sources = root.walk().filter { it.extension == "kt" }.associate { it.relativeTo(root).invariantSeparatorsPath to it.readText() }
-    private fun library(path: String) = path.startsWith("library/") || path.startsWith("ui/Library") || path.startsWith("ui/Scan")
+    private fun library(path: String) = path.startsWith("library/") || path.startsWith("ui/Library") || path.startsWith("ui/Scan") || path in setOf("ui/Bookcase.kt", "ui/BookPage.kt", "ui/BookView.kt", "ui/SeriesScreens.kt")
 
     // Ways to reach the network from an Android app. java.net.URI only parses text, so it is fine.
     private val network = Regex(

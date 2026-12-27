@@ -12,6 +12,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
@@ -44,9 +45,11 @@ fun T(
     color: Color = LocalP.current.fg,
     weight: Int = 400,
     lines: Int = Int.MAX_VALUE,
+    center: Boolean = false,
+    end: Boolean = false,
 ) = BasicText(
     text, modifier,
-    style = TextStyle(fontFamily = Grotesk, fontSize = size, fontWeight = FontWeight(weight), color = color, letterSpacing = if (size.value >= 24) (-0.02).em else 0.em),
+    style = TextStyle(fontFamily = Grotesk, fontSize = size, fontWeight = FontWeight(weight), color = color, letterSpacing = if (size.value >= 24) (-0.02).em else 0.em, textAlign = if (center) TextAlign.Center else if (end) TextAlign.End else TextAlign.Unspecified),
     maxLines = lines, overflow = TextOverflow.Ellipsis,
 )
 

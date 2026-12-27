@@ -111,8 +111,6 @@ fun Home(data: VaultData, open: (Int) -> Unit, sheet: (SheetKind) -> Unit, say: 
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
             T(today.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH), size = 30.sp, weight = 700)
-            Spacer(Modifier.weight(1f))
-            T("Settings", Modifier.press({ open(4) }).padding(vertical = 6.dp), size = 15.sp, color = p.muted, weight = 500)
         }
 
         when (val h = hero) {

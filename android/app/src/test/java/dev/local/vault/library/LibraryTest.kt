@@ -135,8 +135,8 @@ class LibraryTest {
         assertEquals(listOf("Septimus Heap", null, true), made.of(3).let { listOf(it.series, it.seriesNumber, it.dirty) })
         assertNull(made.of(9).series)
         // One stack where the first of them was, in reading order; unnumbered books last.
-        assertEquals(listOf(listOf(1L, 2L, 3L), listOf(9L)), made.items.stacks().map { s -> s.map { it.book.id } })
-        assertEquals(4, made.makeSeries("", mapOf(1L to "", 2L to "", 3L to "")).items.stacks().size)
+        assertEquals(listOf(listOf(1L, 2L, 3L), listOf(9L)), made.items.shelved().map { s -> s.books.map { it.book.id } })
+        assertEquals(4, made.makeSeries("", mapOf(1L to "", 2L to "", 3L to "")).items.shelved().size)
     }
 
     @Test
@@ -200,5 +200,65 @@ class LibraryTest {
         assertEquals("on_hold", body.getString("status"))
         assertEquals("" to "", body.getString("finishedOn") to body.getString("series"))
         assertEquals(0 to 0, body.getInt("rating") to body.getInt("currentPage"))
+    }
+
+    @Test
+    fun pagesOfTheDayAreCounted() {
+        val d = lib(item(1, status = Status.READING), item(2, status = Status.READING))
+        val a = d.turn(1, 40, today).turn(2, 10, today)
+        assertEquals(mapOf(today to 50), a.days)
+        // A page set too far and corrected, down to nothing.
+        assertEquals(mapOf(today to 15), a.turn(1, 5, today).days)
+        assertTrue(d.turn(1, 9, today).turn(1, 0, today).days.isEmpty())
+        // Going back over yesterday's pages takes nothing from today below zero, and leaves yesterday alone.
+        assertEquals(mapOf(today to 50), a.turn(1, 3, today.plusDays(1)).days)
+        // The last page is as far as it goes.
+        val done = d.turn(1, 9999, today)
+        assertEquals(mapOf(today to 300), done.days)
+        assertEquals(Status.READ, done.of(1).status)
+        assertNull(done.of(1).withStatus(Status.READING, today).page)
+    }
+
+    @Test
+    fun streakCountsDaysInARow() {
+        fun days(vararg back: Long) = back.associate { today.minusDays(it) to 5 }
+        assertEquals(0 to 0, days().streak(today))
+        assertEquals(3 to 3, days(0, 1, 2).streak(today))
+        // Nothing read yet today: the streak still stands until the day is over.
+        assertEquals(2 to 4, days(1, 2, 5, 6, 7, 8).streak(today))
+        assertEquals(0 to 1, days(2).streak(today))
+    }
+
+    @Test
+    fun daysAreKeptAndOldFilesStillOpen() {
+        val d = lib(item(1)).copy(days = mapOf(today to 12))
+        assertEquals(d, LibraryJson.decode(LibraryJson.encode(d)))
+        val old = JSONObject(String(LibraryJson.encode(d))).apply { remove("days") }
+        assertEquals(d.copy(days = emptyMap()), LibraryJson.decode(old.toString().toByteArray()))
+    }
+
+    @Test
+    fun shelvesGroupSeriesAndFindBooks() {
+        fun named(id: Long, title: String, series: String? = null, n: String? = null, s: Status = Status.WANT, by: String = "Someone") =
+            Item(Book(id, title, authors = listOf(by)), id, s, series = series, seriesNumber = n)
+        val all = listOf(
+            named(1, "Royal Assassin", "Farseer", "2", by = "Robin Hobb"), named(2, "The Café Assassins"), named(3, "Assassin's Apprentice", " farseer", "1", Status.READ, "Robin Hobb"),
+            named(4, "Dune", s = Status.READING), named(5, "Solo", "Alone", "1"),
+        )
+        assertEquals(listOf("Farseer" to listOf(3L, 1L), null to listOf(2L), null to listOf(5L)), all.shelved().map { s -> s.name?.replaceFirstChar(Char::uppercase) to s.books.map { it.book.id } })
+        // The whole series is found: it stays one. Only a part: just those books.
+        assertEquals(listOf(listOf(3L, 1L)), all.shelved("hobb").map { s -> s.books.map { it.book.id } })
+        assertEquals(listOf(listOf(3L, 1L), listOf(2L)), all.shelved("assassin").map { s -> s.books.map { it.book.id } })
+        assertEquals(listOf(null to listOf(1L)), all.shelved("royal").map { s -> s.name to s.books.map { it.book.id } })
+        assertEquals(listOf(listOf(2L)), all.shelved("cafe ass").map { s -> s.books.map { it.book.id } })
+        assertEquals(listOf(4L), all.shelved("", Status.READING).flatMap { s -> s.books.map { it.book.id } })
+        assertTrue(all.shelved("sassin").isEmpty())
+    }
+
+    @Test
+    fun seriesNameFromTheTitles() {
+        assertEquals("Harry Potter", sharedName(listOf("Harry Potter and the Goblet of Fire", "Harry Potter and the Half-Blood Prince")))
+        assertEquals("", sharedName(listOf("Dune", "Emma")))
+        assertEquals("Dune", sharedName(listOf("Dune", "Dune Messiah")))
     }
 }

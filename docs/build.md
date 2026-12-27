@@ -17,8 +17,10 @@ The app has the `INTERNET` permission for the Library. `VaultOfflineTest` keeps 
 
 Two builds talk to a server on this PC instead of the real one (start it with `go run .` in `backend/`, then `adb reverse tcp:8080 tcp:8080`):
 
-- `./gradlew assemblePreview`: as fast as a release, signed with the local debug key, the same app as the real one.
-- `./gradlew assembleDebug`: "Perch test", a separate app with its own data. Screenshots work in it.
+Both install as "Perch test", a separate app with its own data:
+
+- `./gradlew assemblePreview`: as fast as a release, signed with the local debug key. Judge speed only in this one. `-Pspeed` adds a screen with made-up data to measure scrolling with (`android/app/src/speed/`).
+- `./gradlew assembleDebug`: much slower. Screenshots work in it.
 
 ### Signed release
 
@@ -64,7 +66,7 @@ It needs these repository secrets, and stops with an error without them:
 
 ## Importing passwords
 
-To move passwords in from Google Password Manager: in Vault go to Settings, Import from another password manager, and choose Google Password Manager when Android asks. This uses Android's Credential Exchange (the `androidx.credentials.providerevents` library with its Play services part, which adds about 1.4 MB and no permissions; the passwords pass through a temporary file in Vault's own cache that the library deletes). A CSV export from passwords.google.com also works: same tile, "Or import a CSV file". Delete the CSV afterwards, because it is plain text.
+To move passwords in from Google Password Manager: in Perch go to Settings, Import passwords, Choose an app, and pick Google Password Manager when Android asks. This uses Android's Credential Exchange (the `androidx.credentials.providerevents` library with its Play services part, which adds about 1.4 MB and no permissions; the passwords pass through a temporary file in Vault's own cache that the library deletes). A CSV export from passwords.google.com also works: same place, "Use a CSV file". Delete the CSV afterwards, because it is plain text.
 
 ## Design notes
 

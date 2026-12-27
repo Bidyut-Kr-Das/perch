@@ -32,6 +32,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -48,7 +52,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** What is seldom changed: dates, series, and the way out. */
+/** What is seldom changed: owned or on the wishlist, dates, series, and the way out. */
 @Composable
 fun Advanced(i: Item, edit: ((Item) -> Item) -> Unit, remove: () -> Unit) {
     val ctx = LocalContext.current
@@ -60,6 +64,12 @@ fun Advanced(i: Item, edit: ((Item) -> Item) -> Unit, remove: () -> Unit) {
         Spacer(Modifier.width(6.dp))
         Chip(d?.let { "${shortDate(it)}, ${it.year}" } ?: "Set", filled = d != null) { pickDate(ctx, d ?: LocalDate.now()) { set(it) } }
     }
+    Row2 {
+        Ownership.forEach { (label, v) ->
+            Button(label, Modifier.weight(1f).semantics { selected = i.owned == v; role = Role.RadioButton }, quiet = i.owned != v) { edit { it.copy(owned = v, dirty = true) } }
+        }
+    }
+    Gap(10)
     Day("Started", i.started) { d -> edit { it.copy(started = d, dirty = true) } }
     Day("Finished", i.finished) { d -> edit { it.copy(finished = d, dirty = true) } }
     Gap(8)

@@ -2,6 +2,12 @@
 
 What is new in each version of Perch, newest first. The text under a version becomes its release note on GitHub.
 
+## Unreleased
+
+### New
+
+- **Owned or Wishlist:** a book is on your wishlist until you mark it as owned, under the three dots on its page. In search, show only the books you own or only your wishlist.
+
 ## 0.5.0 (2026-12-27)
 
 ### New

@@ -2,7 +2,28 @@
 
 What is new in each version of Perch, newest first. The text under a version becomes its release note on GitHub.
 
-## 0.4.0 (unreleased)
+## 0.5.0 (2026-12-27)
+
+### New
+
+- **A wooden bookcase:** your books stand on real shelves, with the book you are reading in the spotlight. Choose walnut, oak, white or black in Settings.
+- **Reading streak:** a flame that lights up once you have read today, and a square for every day. Your reading days are kept on this phone only.
+- **Search** at the top of the Library.
+- **A new book page:** the cover in the middle, a ruler for the page you are on, and status, other covers and Amazon one tap away. The ruler is locked until you tap Update page, so scrolling never changes your page.
+- **Series on a shelf of their own:** hold a book, tap the others, and they gather into one place. Open the series and they spread out along a shelf; drag them into order.
+- **Settings in the dock,** with everything on one page. A red dot tells you when your backup failed or is not set up.
+
+### Better
+
+- Scrolling is smoother on phones that held Perch at 60 frames a second: it now asks for the full speed of the screen, such as 120 Hz.
+- Long lists of books and passwords stay smooth, even with thousands of books.
+- What leaves your phone, and what does not, is now a short list in Settings.
+
+### Fixed
+
+- Settings showed version 0.3.0 in version 0.4.0.
+
+## 0.4.0 (2026-12-26)
 
 ### New
 

@@ -14,7 +14,7 @@
 
 <p><img src="docs/images/card-track.png" alt="Track: EMIs, metro card, passes and what you spent this month. Reminds you before a payment is due." width="100%"></p>
 
-<p><img src="docs/images/card-library.png" alt="Library: point the camera at a book and add it to your shelf. Works offline too." width="100%"></p>
+<p><img src="docs/images/card-library.png" alt="Library: point the camera at a book and add it to your wooden bookcase. Read a little every day and keep your streak. Works offline too." width="100%"></p>
 
 <div align="center"><sub>Design previews with sample data</sub></div>
 
@@ -37,7 +37,7 @@ Google may use photos sent to Gemini's free plan to improve its products.
 1. Install the APK from [**Releases**](https://github.com/Bidyut-Kr-Das/perch/releases/latest).
 2. Choose a master password and write it down. Nobody can reset it.
 3. Write down the 24 recovery words and keep them somewhere safe.
-4. Turn on fingerprint and autofill.
+4. In Settings, choose where the backup goes, then turn on fingerprint and autofill.
 5. For the Library, enter the access code you were given.
 
 ## Build it

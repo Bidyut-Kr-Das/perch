@@ -308,6 +308,9 @@ val Status.glyph get() = when (this) {
 }
 private val OnStatus = Color(0xFF1A120B)
 
+/** A book is on the wishlist until it is tagged as owned. */
+val Ownership = listOf("Owned" to true, "Wishlist" to false)
+
 /** A status, with its icon in front, in the middle of a slim pill. It can be touched over 48 dp. [on]: faint when it is false. */
 @Composable
 fun StatusBadge(s: Status, modifier: Modifier = Modifier, height: Dp = 38.dp, label: String = s.label, width: Dp? = null, on: Boolean? = null, onClick: () -> Unit) {

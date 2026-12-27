@@ -120,6 +120,31 @@ class LibraryTest {
     }
 
     @Test
+    fun ownedOrWishlist() {
+        val wished = item(1)
+        assertFalse(wished.owned) // on the wishlist until it is tagged
+        val mine = wished.copy(owned = true, dirty = true)
+        assertTrue(LibraryJson.personal(mine).getBoolean("owned"))
+        assertFalse(LibraryJson.personal(wished).getBoolean("owned"))
+        assertTrue(LibraryJson.decode(LibraryJson.encode(lib(mine))).items.single().owned)
+        // The server's list says it; an older server says nothing.
+        fun shelf(owned: String) = LibraryJson.shelf("""[{"id":7,"status":"want"$owned,"book":{"bookId":3,"title":"Circe"}}]""").single().owned
+        assertTrue(shelf(""","owned":true"""))
+        assertFalse(shelf(""))
+        // A tag that was not sent yet survives a sync; after that the server's word counts.
+        assertTrue(lib(mine).merge(listOf(wished)).items.single().owned)
+        assertTrue(lib(wished).merge(listOf(mine.copy(dirty = false))).items.single().owned)
+        assertFalse(lib(mine.copy(dirty = false)).merge(listOf(wished)).items.single().owned)
+        // A book the server already had as owned stays owned.
+        assertTrue(wished.fill(mine).owned)
+        assertTrue(mine.fill(wished).owned)
+        // The shelves can show one kind only, also the book that is being read.
+        val both = listOf(mine.copy(status = Status.READING), item(2))
+        assertEquals(listOf(1L), both.shelved(owned = true).flatMap { s -> s.books.map { it.book.id } })
+        assertEquals(listOf(2L), both.shelved(owned = false).flatMap { s -> s.books.map { it.book.id } })
+    }
+
+    @Test
     fun severalBooksBecomeASeries() {
         fun part(id: Long, year: String, number: String? = null, series: String? = null) =
             item(id).copy(book = book(id).copy(published = year), series = series, seriesNumber = number)

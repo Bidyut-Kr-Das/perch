@@ -86,6 +86,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
@@ -132,6 +133,7 @@ fun Bookcase(d: LibraryData, edit: ((LibraryData) -> LibraryData) -> Unit, full:
 
     var typed by remember { mutableStateOf(TextFieldValue()) }
     var filter by remember { mutableStateOf<Status?>(null) }
+    var kind by remember { mutableStateOf<Boolean?>(null) } // owned, or the wishlist
     var finding by remember { mutableStateOf(false) }
     var featured by rememberSaveable { mutableStateOf<Long?>(null) }
     val picked = remember { mutableStateListOf<Long>() }
@@ -142,11 +144,14 @@ fun Bookcase(d: LibraryData, edit: ((LibraryData) -> LibraryData) -> Unit, full:
     var days by remember { mutableStateOf(false) }
 
     val query = typed.text.trim()
-    val searching = query.isNotEmpty() || filter != null
+    // Owned or Wishlist is offered only while there are books of both kinds.
+    val mixed = remember(d.items) { d.items.any { it.owned } && d.items.any { !it.owned } }
+    val owned = kind.takeIf { mixed }
+    val searching = query.isNotEmpty() || filter != null || owned != null
     // Worked out away from the screen, and only when the books or the search change.
     var stacks by remember { mutableStateOf(d.items.shelved()) }
-    LaunchedEffect(d.items, query, filter) { stacks = withContext(Dispatchers.Default) { d.items.shelved(query, filter) } }
-    LaunchedEffect(query, filter) { list.scrollToItem(0) }
+    LaunchedEffect(d.items, query, filter, owned) { stacks = withContext(Dispatchers.Default) { d.items.shelved(query, filter, owned) } }
+    LaunchedEffect(query, filter, owned) { list.scrollToItem(0) }
     val reading = remember(d.items) { d.items.filter { it.status == Status.READING } }
     fun mates(key: String) = d.items.filter { it.seriesKey == key }.inOrder()
     fun arts(books: List<Item>) = books.map { it.art }
@@ -169,7 +174,7 @@ fun Bookcase(d: LibraryData, edit: ((LibraryData) -> LibraryData) -> Unit, full:
         if (changed != null) { series = changed; picked.clear() }
         naming = false; changed = null
     }
-    fun stopFinding() { finding = false; typed = TextFieldValue(); filter = null; focus.clearFocus() }
+    fun stopFinding() { finding = false; typed = TextFieldValue(); filter = null; kind = null; focus.clearFocus() }
 
     LaunchedEffect(series, d.items) { if (series != null && mates(series!!).isEmpty()) series = null }
     LaunchedEffect(d.items) { picked.removeAll { id -> d.items.none { it.book.id == id } } }
@@ -189,7 +194,7 @@ fun Bookcase(d: LibraryData, edit: ((LibraryData) -> LibraryData) -> Unit, full:
     CompositionLocalProvider(LocalFlights provides flights) {
         Box(Modifier.fillMaxSize().background(p.bg).onPlaced { flights.root = it }) {
             Column(Modifier.fillMaxSize().then(if (series != null || page != null) Modifier.clearAndSetSemantics { } else Modifier)) {
-                Top(d, typed, finding, filter, d.items.size, { typed = it }, { filter = it }, { finding = true }, ::stopFinding) { days = true }
+                Top(d, typed, finding, filter, owned, d.items.size, { typed = it }, { filter = it }, if (mixed) { { kind = it } } else null, { finding = true }, ::stopFinding) { days = true }
                 val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 val high = LocalConfiguration.current.screenHeightDp / (155 * u.value)
                 LazyColumn(Modifier.fillMaxSize(), list) {
@@ -206,7 +211,8 @@ fun Bookcase(d: LibraryData, edit: ((LibraryData) -> LibraryData) -> Unit, full:
                             if (picked.isNotEmpty()) toggle(s.books) else if (s.name != null) { focus.clearFocus(); openSeries(s.books[0].seriesKey!!) } else openPage(s.books[0], "home")
                         }, { toggle(it.books) }) {
                             if (r == 0 && stacks.isEmpty() && searching) T(
-                                if (query.isNotEmpty()) "No book matches \"$query\"" else "No books are ${filter!!.label.lowercase()}",
+                                if (query.isNotEmpty()) "No book matches \"$query\""
+                                else listOfNotNull("No", Ownership.firstOrNull { it.second == owned }?.first?.lowercase(), "books", filter?.let { "are ${it.label.lowercase()}" }).joinToString(" "),
                                 Modifier.align(Alignment.Center).padding(start = 30.dp, end = 30.dp, bottom = 20.dp), size = 17.sp, weight = 600, color = wood.wall,
                             )
                         }
@@ -265,9 +271,12 @@ fun Bookcase(d: LibraryData, edit: ((LibraryData) -> LibraryData) -> Unit, full:
     }
 }
 
-/** Search, and beside it the days in a row. The statuses slide out under it while searching. */
+/** Search, and beside it the days in a row. The statuses slide out under it while searching; before them Owned and Wishlist, when [own] is given. */
 @Composable
-private fun Top(d: LibraryData, typed: TextFieldValue, finding: Boolean, filter: Status?, books: Int, type: (TextFieldValue) -> Unit, pick: (Status?) -> Unit, find: () -> Unit, stop: () -> Unit, streak: () -> Unit) {
+private fun Top(
+    d: LibraryData, typed: TextFieldValue, finding: Boolean, filter: Status?, owned: Boolean?, books: Int,
+    type: (TextFieldValue) -> Unit, pick: (Status?) -> Unit, own: ((Boolean?) -> Unit)?, find: () -> Unit, stop: () -> Unit, streak: () -> Unit,
+) {
     val p = LocalP.current
     val wood = LocalWood.current
     Column(Modifier.statusBarsPadding().padding(top = 8.dp, bottom = 10.dp)) {
@@ -299,7 +308,16 @@ private fun Top(d: LibraryData, typed: TextFieldValue, finding: Boolean, filter:
             }
         }
         AnimatedVisibility(finding, enter = expandVertically(calm()) + fadeIn(), exit = shrinkVertically(calm()) + fadeOut()) {
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp), Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                if (own != null) {
+                    // As high to the finger as the statuses beside them.
+                    @Composable
+                    fun Kind(label: String, on: Boolean, tap: () -> Unit) =
+                        Box(Modifier.height(48.dp).press(tap).semantics(mergeDescendants = true) { role = Role.Button; selected = on }, contentAlignment = Alignment.Center) { Chip(label, filled = on) }
+                    Kind("All", filter == null && owned == null) { pick(null); own(null) }
+                    Ownership.forEach { (label, v) -> Kind(label, owned == v) { own(if (owned == v) null else v) } }
+                    Box(Modifier.width(6.dp))
+                }
                 Status.entries.forEach { s -> StatusBadge(s, height = 34.dp, label = if (s == Status.WANT) "Want" else s.label, on = if (filter == null) null else filter == s) { pick(if (filter == s) null else s) } }
             }
         }

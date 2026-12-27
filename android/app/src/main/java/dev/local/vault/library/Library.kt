@@ -48,6 +48,8 @@ data class Item(
     val cover: String? = null,
     /** The page of this very edition. shortcut: only on this phone, another phone finds it again; needs a column on the server to follow the reader. */
     val amazon: String? = null,
+    /** False: on the wishlist. */
+    val owned: Boolean = false,
 ) {
     /** The book with the cover to show. */
     val art get() = if (cover == null) book else book.copy(coverUrl = cover)
@@ -66,7 +68,7 @@ data class Item(
     fun fill(there: Item) = copy(
         page = page ?: there.page, rating = rating ?: there.rating, started = started ?: there.started,
         finished = finished ?: there.finished.takeIf { status == Status.READ },
-        series = series ?: there.series, seriesNumber = seriesNumber ?: there.seriesNumber, cover = cover ?: there.cover,
+        series = series ?: there.series, seriesNumber = seriesNumber ?: there.seriesNumber, cover = cover ?: there.cover, owned = owned || there.owned,
     )
 
     /** Turning pages means reading, and the last page means read. */
@@ -190,13 +192,13 @@ private fun plain(s: String) = " " + Normalizer.normalize(s.lowercase(), Normali
 /**
  * The shelves. Without a search every book that is not being read (those stand in the light, on top), a series as one.
  * Every word of [query] must begin a word of the title, author, series or status. A search that finds only some books of a
- * series shows just those. Titles that begin with the search come first.
+ * series shows just those. Titles that begin with the search come first. [status] and [owned] narrow it down like a search does.
  */
-fun List<Item>.shelved(query: String = "", status: Status? = null): List<Stack> {
+fun List<Item>.shelved(query: String = "", status: Status? = null, owned: Boolean? = null): List<Stack> {
     val words = plain(query).trim().split(' ').filter { it.isNotEmpty() }
-    val searching = words.isNotEmpty() || status != null
+    val searching = words.isNotEmpty() || status != null || owned != null
     val found = if (!searching) filter { it.status != Status.READING } else filter { i ->
-        (status == null || i.status == status) && (words.isEmpty() || plain("${i.book.title} ${i.book.authors.joinToString(" ")} ${i.series.orEmpty()} ${i.status.label}").let { h -> words.all { " $it" in h } })
+        (status == null || i.status == status) && (owned == null || i.owned == owned) && (words.isEmpty() || plain("${i.book.title} ${i.book.authors.joinToString(" ")} ${i.series.orEmpty()} ${i.status.label}").let { h -> words.all { " $it" in h } })
     }
     val size = groupingBy { it.seriesKey }.eachCount()
     val out = found.groupBy { i -> i.seriesKey?.takeIf { size[it]!! > 1 } ?: i.book.id }.values.flatMap { s ->
@@ -249,7 +251,7 @@ object LibraryJson {
     fun personal(i: Item): JSONObject = JSONObject()
         .put("status", i.status.wire).put("currentPage", i.page ?: 0).put("rating", i.rating ?: 0)
         .put("startedOn", i.started?.toString().orEmpty()).put("finishedOn", i.finished?.toString().orEmpty())
-        .put("series", i.series.orEmpty()).put("seriesNumber", i.seriesNumber.orEmpty()).put("cover", i.cover.orEmpty())
+        .put("series", i.series.orEmpty()).put("seriesNumber", i.seriesNumber.orEmpty()).put("cover", i.cover.orEmpty()).put("owned", i.owned)
 
     fun blocks(b: List<Block>) = JSONArray(b.map {
         JSONObject().put("text", it.text).put("top", it.top.toDouble()).put("left", it.left.toDouble()).put("height", it.height.toDouble())
@@ -264,7 +266,7 @@ object LibraryJson {
         Status.entries.firstOrNull { it.wire == o.getString("status") } ?: Status.WANT,
         o.optInt("currentPage").takeIf { it > 0 }, o.optInt("rating").takeIf { it > 0 },
         o.text("startedOn")?.let(LocalDate::parse), o.text("finishedOn")?.let(LocalDate::parse),
-        o.text("series"), o.text("seriesNumber"), o.optBoolean("dirty"), o.text("cover"), o.text("amazon"),
+        o.text("series"), o.text("seriesNumber"), o.optBoolean("dirty"), o.text("cover"), o.text("amazon"), o.optBoolean("owned"),
     )
 
     private fun book(b: Book) = JSONObject().put("bookId", b.id).put("title", b.title).put("subtitle", b.subtitle)

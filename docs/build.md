@@ -46,7 +46,7 @@ Keep the key safe. Every update has to be signed with the same key, or Android r
 
 A push to `main` that changes `android/` only runs the tests. A tag makes the release: CI builds the signed APK and publishes it with its SHA-256.
 
-1. Raise `versionCode` and `versionName` in `android/app/build.gradle.kts`, write what is new under that version in `CHANGELOG.md`, and commit. That text becomes the release note; without it the release stops.
+1. Raise `versionCode` and `versionName` in `android/app/build.gradle.kts`, add the version to `CHANGELOG.md` as `## 0.5.0: Title (date)` with what is new under it, and commit. They become the title and note of the release; without them the release stops.
 2. Push the commit, then the tag:
 
 ```bash

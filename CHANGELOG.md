@@ -1,8 +1,8 @@
 # Changelog
 
-What is new in each version of Perch, newest first. The text under a version becomes its release note on GitHub.
+What is new in each version of Perch, newest first. The title of a version becomes the title of its release on GitHub, and the text under it the release note.
 
-## 0.5.0 (2026-12-27)
+## 0.5.0: A wooden bookcase, and Settings in the dock (2026-12-27)
 
 ### New
 
@@ -23,7 +23,7 @@ What is new in each version of Perch, newest first. The text under a version bec
 
 - Settings showed version 0.3.0 in version 0.4.0.
 
-## 0.4.0 (2026-12-26)
+## 0.4.0: Covers from Amazon (2026-12-26)
 
 ### New
 
@@ -38,7 +38,7 @@ What is new in each version of Perch, newest first. The text under a version bec
 
 - A book that is being looked up no longer shows random words from its cover as its title.
 
-## 0.3.0 (2026-12-23)
+## 0.3.0: Series and other covers (2026-12-23)
 
 ### New
 
@@ -57,7 +57,7 @@ What is new in each version of Perch, newest first. The text under a version bec
 - The back of a book could find a different book that is only named there.
 - The buttons under Unlock in Settings had different heights.
 
-## 0.2.0 (2026-12-23)
+## 0.2.0: The first release (2026-12-23)
 
 The first release as Perch.
 

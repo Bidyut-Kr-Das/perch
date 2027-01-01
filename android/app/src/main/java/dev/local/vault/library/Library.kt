@@ -119,6 +119,8 @@ data class LibraryData(
     val code: String = "",
     /** Pages read per day. shortcut: only on this phone; needs a table on the server to follow the reader. */
     val days: Map<LocalDate, Int> = emptyMap(),
+    /** The email address of the Google account this Library is tied to. Empty when not signed in. */
+    val google: String = "",
 ) {
     /** Sets the page, and counts the pages turned today. Going back takes them off again, but never below nothing. */
     fun turn(bookId: Long, page: Int, today: LocalDate): LibraryData {
@@ -226,7 +228,7 @@ fun List<Item>.numbers(): Map<Long, String> {
 object LibraryJson {
     fun encode(d: LibraryData): ByteArray = JSONObject()
         .put("items", JSONArray(d.items.map(::item))).put("deleted", JSONArray(d.deleted.toList()))
-        .put("scans", JSONArray(d.scans.map(::scan))).put("owner", d.owner).put("code", d.code)
+        .put("scans", JSONArray(d.scans.map(::scan))).put("owner", d.owner).put("code", d.code).put("google", d.google)
         .put("days", JSONObject().also { o -> d.days.forEach { (day, n) -> o.put(day.toString(), n) } })
         .toString().toByteArray()
 
@@ -237,6 +239,7 @@ object LibraryJson {
             o.getJSONArray("scans").objects(::scan), o.optString("owner"), o.optString("code"),
             // Not in files from before 0.5.
             o.optJSONObject("days")?.let { a -> a.keys().asSequence().associate { LocalDate.parse(it) to a.getInt(it) } }.orEmpty(),
+            o.optString("google"),
         )
     }
 

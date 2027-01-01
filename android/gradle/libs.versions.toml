@@ -16,6 +16,8 @@ androidx-compose-ui = { group = "androidx.compose.ui", name = "ui" }
 androidx-compose-foundation = { group = "androidx.compose.foundation", name = "foundation" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
 bouncycastle-prov = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle" }
+credentials-play = { group = "androidx.credentials", name = "credentials-play-services-auth", version = "1.6.0" }
+googleid = { group = "com.google.android.libraries.identity.googleid", name = "googleid", version = "1.1.1" } # 1.2 needs Kotlin 2.3
 providerevents = { group = "androidx.credentials.providerevents", name = "providerevents", version.ref = "providerevents" }
 providerevents-play = { group = "androidx.credentials.providerevents", name = "providerevents-play-services", version.ref = "providerevents" }
 camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camera" }

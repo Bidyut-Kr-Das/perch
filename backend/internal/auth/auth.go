@@ -1,4 +1,4 @@
-// Package auth knows a phone by the random secret it made on first open. There is no sign-in.
+// Package auth knows a phone by the random secret it made on first open. Signing in with Google is optional (package api).
 package auth
 
 import (

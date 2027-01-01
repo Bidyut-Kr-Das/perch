@@ -156,6 +156,11 @@ class LibraryTest {
         val d = lib(item(1)).withCode(" code-of-\u200bann\n")
         assertEquals("code-of-ann", d.code)
         assertEquals(LibraryData(owner = "other", code = "code-of-ann"), d.emptyFor("other"))
+        // Nor does another person's Library take the Google account along.
+        val signedIn = d.copy(google = "ann@example.com")
+        assertEquals("ann@example.com", LibraryJson.decode(LibraryJson.encode(signedIn)).google)
+        assertEquals("", signedIn.emptyFor("other").google)
+        assertEquals("", LibraryJson.decode("""{"items":[],"deleted":[],"scans":[]}""".toByteArray()).google)
         // Saved before there were codes.
         assertEquals("", LibraryJson.decode("""{"items":[],"deleted":[],"scans":[]}""".toByteArray()).code)
     }

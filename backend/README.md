@@ -1,6 +1,6 @@
 # Perch backend
 
-One Go server (standard library plus the pgx Postgres driver) for the Library. It never sees anything from Vault.
+One Go server (standard library plus the pgx Postgres driver and go-oidc for Google sign-in) for the Library. It never sees anything from Vault.
 
 ## Run it
 
@@ -30,6 +30,7 @@ Everything except `/health` and `POST /v1/devices` needs `Authorization: Bearer 
 |---|---|
 | `GET /health` | `{"ok":true}` |
 | `POST /v1/devices` | `{secret}`, 32 random bytes in base64url. Registers the phone; repeating it is safe. |
+| `POST /v1/google` | `{idToken}` from Sign in with Google, its nonce the hex SHA-256 of the device secret. Answers `{email}`. Ties the Library to the account, or joins the one the account already has. 400 for a bad token, 409 when it is tied to another account. |
 | `POST /v1/identify` | `{barcode?, blocks:[{text, top, left, height}]}`. Answers `{stage, candidates, series?, seriesNumber?}`, each candidate with a `bookId`; stage -1 is nothing found. |
 | `POST /v1/identify/photo` | A JPEG of the cover, up to 2 MB, when `identify` answered `photo: true`. Gemini reads it. Same answer as `identify`. |
 | `GET /v1/books/{id}/covers` | Addresses of every cover the book databases and Amazon have for this book, its own first. Some Amazon ones are a single blank pixel. |

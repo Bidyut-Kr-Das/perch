@@ -33,7 +33,11 @@ func main() {
 	if cfg.GeminiKey != "" { // without a key the phone is never asked for a photo
 		books.Reader = identify.Gemini{Key: cfg.GeminiKey}
 	}
-	h := api.Routes(api.Deps{Codes: cfg.AccessCodes, DB: db, Identify: books})
+	deps := api.Deps{Codes: cfg.AccessCodes, DB: db, Identify: books}
+	if cfg.GoogleClientID != "" {
+		deps.Google = api.NewGoogle(cfg.GoogleClientID)
+	}
+	h := api.Routes(deps)
 	log.Print("listening on :", cfg.Port)
 	log.Fatal(http.ListenAndServe(":"+cfg.Port, h))
 }

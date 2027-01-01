@@ -18,6 +18,9 @@ class Refused(val code: Int) : Exception("HTTP $code")
 class Api(private val base: String, private val key: String, private val code: String) {
     fun register() { call("POST", "/v1/devices", JSONObject().put("secret", key)) }
 
+    /** Ties this Library to the Google account the token is for, or joins the one it already has. Gives back its email address. */
+    fun google(idToken: String): String = JSONObject(call("POST", "/v1/google", JSONObject().put("idToken", idToken))).getString("email")
+
     fun library(): List<Item> = LibraryJson.shelf(call("GET", "/v1/library"))
 
     fun identify(barcode: String?, blocks: List<Block>): Match =

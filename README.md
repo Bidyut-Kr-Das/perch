@@ -38,7 +38,7 @@ Google may use photos sent to Gemini's free plan to improve its products.
 2. Choose a master password and write it down. Nobody can reset it.
 3. Write down the 24 recovery words and keep them somewhere safe.
 4. In Settings, choose where the backup goes, then turn on fingerprint and autofill.
-5. For the Library, enter the access code you were given.
+5. For the Library, enter the access code you were given. Sign in with Google in Settings to get your books back on a new phone.
 
 ## Build it
 

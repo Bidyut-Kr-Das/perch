@@ -105,6 +105,7 @@ fun SettingsScreen(sheet: (SheetKind) -> Unit, say: (String) -> Unit) {
         T("Settings", Modifier.padding(horizontal = 8.dp, vertical = 6.dp), size = 30.sp, weight = 700)
 
         BackupTile(say)
+        GoogleTile(say)
 
         // Both can change in Android's own settings: looked up again on every return to the app.
         val here = LocalWindowInfo.current.isWindowFocused
@@ -363,7 +364,7 @@ fun PrivacySheet() {
     }
     Part("Stays on this phone", "Passwords, loans and spending. They only leave it inside the encrypted backup, which goes where you put it.")
     Part(
-        "Goes online, for the Library only", "The text on a cover you scan", "Your list of books, kept on the server", "A book's title, searched on Amazon when you choose a cover",
+        "Goes online, for the Library only", "The text on a cover you scan", "Your list of books, kept on the server", "Your Google email address, if you sign in", "A book's title, searched on Amazon when you choose a cover",
         "Google's text reader works on the phone and reports only its own usage statistics.",
     )
     Part(

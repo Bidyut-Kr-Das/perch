@@ -14,6 +14,7 @@ import android.view.inputmethod.InputConnection
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -163,14 +164,19 @@ fun Chip(text: String, modifier: Modifier = Modifier, filled: Boolean = true, on
 }
 
 @Composable
-fun Button(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, danger: Boolean = false, quiet: Boolean = false, onClick: () -> Unit) {
+fun Button(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, danger: Boolean = false, quiet: Boolean = false, icon: Int? = null, onClick: () -> Unit) {
     val p = LocalP.current
     val bg = when { quiet -> p.raised; danger -> p.red; else -> p.fg }
     val fg = when { quiet -> p.fg; danger -> Color.White; else -> p.onFg }
     Box(
         modifier.height(52.dp).press(if (enabled) onClick else null).clip(RoundedCornerShape(26.dp)).background(bg.copy(alpha = if (enabled) 1f else 0.35f)),
         contentAlignment = Alignment.Center,
-    ) { T(text, color = fg, weight = 600) }
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) Image(painterResource(icon), null, Modifier.size(20.dp))
+            T(text, color = fg, weight = 600)
+        }
+    }
 }
 
 @Composable

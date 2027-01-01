@@ -64,6 +64,17 @@ It needs these repository secrets, and stops with an error without them:
 | `KEY_ALIAS` | The alias, `perch` |
 | `KEY_PASSWORD` | The password again |
 
+## Sign in with Google
+
+Google signs people in only for apps it knows. In the Google Cloud project that holds the web client ID (`GOOGLE_WEB_OAUTH_CLIENT_ID` on the server, `GOOGLE_CLIENT_ID` in `app/build.gradle.kts`; the two must be the same), create one OAuth client of type Android for each app:
+
+| App | Package name | SHA-1 of its signing key |
+|---|---|---|
+| Perch | `dev.local.perch` | `8D:F2:31:06:42:41:AA:40:DD:69:91:D4:BB:A7:FC:63:B6:5C:BB:E0` |
+| Perch test | `dev.local.perch.test` | Your own debug key: `apksigner verify --print-certs app-preview.apk` |
+
+Nothing from these two goes into the code. Deploy the server before releasing an app that has the button.
+
 ## Importing passwords
 
 To move passwords in from Google Password Manager: in Perch go to Settings, Import passwords, Choose an app, and pick Google Password Manager when Android asks. This uses Android's Credential Exchange (the `androidx.credentials.providerevents` library with its Play services part, which adds about 1.4 MB and no permissions; the passwords pass through a temporary file in Vault's own cache that the library deletes). A CSV export from passwords.google.com also works: same place, "Use a CSV file". Delete the CSV afterwards, because it is plain text.

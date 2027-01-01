@@ -13,11 +13,13 @@ android {
         applicationId = "dev.local.perch"
         minSdk = 28
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.5.0"
+        versionCode = 5
+        versionName = "0.5.1"
         manifestPlaceholders["label"] = "Perch"
         // The Library's server, https only. Empty until it is deployed: ./gradlew assembleRelease -PlibraryApi=https://...
         buildConfigField("String", "LIBRARY_API", "\"${providers.gradleProperty("libraryApi").getOrElse("")}\"")
+        // Whom Google signs people in for: the web client of the server. Public, like in every app that has this button.
+        buildConfigField("String", "GOOGLE_CLIENT_ID", "\"960752984963-hir1ak29ul9thj5h2nrcpihe806cdtvn.apps.googleusercontent.com\"")
         // Every phone has one of these two; the text reader would otherwise ship for emulators as well.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
@@ -98,6 +100,9 @@ dependencies {
     implementation(libs.mlkit.text)
     implementation(libs.mlkit.barcode)
     implementation(libs.mlkit.objects)
+    // Sign in with Google, for the Library.
+    implementation(libs.credentials.play)
+    implementation(libs.googleid)
     // Android's "import from another password manager" (Credential Exchange). Adds no permissions.
     implementation(libs.providerevents)
     implementation(libs.providerevents.play)

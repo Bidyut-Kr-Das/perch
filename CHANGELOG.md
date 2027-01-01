@@ -2,6 +2,12 @@
 
 What is new in each version of Perch, newest first. The title of a version becomes the title of its release on GitHub, and the text under it the release note.
 
+## 0.5.1: Sign in with Google (2027-01-02)
+
+### New
+
+- **Keep your books on a new phone:** tap Sign in with Google in Settings. On another phone, enter your access code in the Library, sign in with the same account, and your books are there. Your reading days stay on this phone, and passwords, loans and spending are not part of it: they are still only in your backup.
+
 ## 0.5.0: A wooden bookcase, and Settings in the dock (2026-12-27)
 
 ### New

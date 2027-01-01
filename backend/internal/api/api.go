@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"perch/backend/internal/auth"
@@ -21,6 +22,7 @@ type Deps struct {
 	Codes    []string // the access codes that are let in; none means nobody
 	DB       *pgxpool.Pool
 	Identify *identify.Pipeline
+	Google   *oidc.IDTokenVerifier // nil: no Google sign-in
 }
 
 func Routes(d Deps) http.Handler {
@@ -29,6 +31,7 @@ func Routes(d Deps) http.Handler {
 	private.HandleFunc("POST /v1/identify/photo", d.identifyPhoto)
 	private.HandleFunc("GET /v1/books/{id}/covers", d.covers)
 	private.HandleFunc("GET /v1/books/{id}/amazon", d.amazon)
+	private.HandleFunc("POST /v1/google", d.googleSignIn)
 	private.HandleFunc("GET /v1/library", d.listLibrary)
 	private.HandleFunc("POST /v1/library", d.addToLibrary)
 	private.HandleFunc("PATCH /v1/library/{id}", d.updateLibrary)

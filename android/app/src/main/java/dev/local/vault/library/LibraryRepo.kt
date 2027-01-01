@@ -157,6 +157,16 @@ class LibraryRepo(private val ctx: Context) {
         throw IOException(e)
     }
 
+    /** Goes into Google's sign-in token, which the server then takes only together with this Library's key. */
+    fun signInNonce(): String? = ctx.repo.libraryKey()?.let { key -> MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it) } }
+
+    /** Throws [IOException], [Refused] or [JSONException] when it did not work. Blocking. */
+    fun signIn(idToken: String) {
+        val api = api() ?: throw IOException("locked")
+        val email = withAccount(api) { api.google(idToken) }
+        edit { it.copy(google = email) } // and fetches the books that are on the account
+    }
+
     /** The request itself is wrong, so asking again will not help. */
     private fun hopeless(e: Refused) = e.code in 400..499 && e.code !in setOf(401, 403, 429)
 
